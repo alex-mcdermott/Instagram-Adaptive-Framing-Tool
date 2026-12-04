@@ -35,7 +35,10 @@ jobs:
           python-version: "3.12"
 
       - name: Install dependencies
-        run: python -m pip install -r requirements.txt pyinstaller
+        run: python -m pip install -r requirements.txt pyinstaller pytest
+
+      - name: Run tests
+        run: python -m pytest -q tests
 
       - name: Build the White and Black apps
         run: python packaging/build_apps.py
@@ -107,6 +110,14 @@ jobs:
           /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$PWD/$folder/Add White Frame.app"
           perl -e 'alarm 30; exec @ARGV' open -W -a "$PWD/$folder/Add White Frame.app" /tmp/c1_openwith/c1_export.jpg
           test -f "/tmp/c1_openwith/Framed - White/c1_export_framed.jpg"
+
+          # 3. Capture One export recipes send one Open With event per file, often
+          #    while the previous launch is still finishing. None may be dropped.
+          for i in 1 2 3 4 5 6; do cp /tmp/c1_openwith/c1_export.jpg "/tmp/c1_openwith/burst_$i.jpg"; done
+          for i in 1 2 3 4 5 6; do open -a "$PWD/$folder/Add White Frame.app" "/tmp/c1_openwith/burst_$i.jpg"; sleep 0.4; done
+          for _ in $(seq 1 30); do pgrep -f 'MacOS/Add White Frame' >/dev/null || break; sleep 1; done
+          for i in 1 2 3 4 5 6; do test -f "/tmp/c1_openwith/Framed - White/burst_${i}_framed.jpg"; done
+          ! pgrep -f 'MacOS/Add White Frame'
 
           # Use ditto so macOS .app symlinks and signatures stay intact inside the zip
           ditto -c -k --keepParent "$folder" "${{ matrix.asset }}"

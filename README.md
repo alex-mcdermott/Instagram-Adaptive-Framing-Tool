@@ -120,7 +120,7 @@ You can use whichever method you prefer:
 
 1. Open your **Downloads** folder in Finder.
 2. Double-click **Instagram-Adaptive-Framing-Tool-macOS.zip**. A folder called **Instagram Adaptive Framing Tool** appears.
-3. Move that folder (or drag **Add White Frame.app** and **Add Black Frame.app**) into **Applications** or **Documents**.
+3. Move that folder (or drag **Add White Frame.app** and **Add Black Frame.app**) into **Applications** or **Documents**. If your Mac account isn't an administrator, use the **Applications** folder inside your home folder instead.
 
 Inside you'll find **Add White Frame.app**, **Add Black Frame.app**, and **Install Right-Click Menu.command**.
 
@@ -180,12 +180,14 @@ My Holiday/
 |---|---|
 | JPEG (`.jpg`, `.jpeg`) | JPEG |
 | PNG (`.png`) | PNG (transparent areas are filled with the frame colour) |
-| TIFF (`.tif`, `.tiff`) | TIFF |
+| TIFF (`.tif`, `.tiff`) | TIFF (8-bit; 16-bit TIFFs are saved as 8-bit, which is all Instagram shows) |
 | WebP (`.webp`) | WebP |
 | HEIC / HEIF (`.heic`, `.heif`, iPhone photos) | JPEG |
 | AVIF (`.avif`) | JPEG |
 
 If you frame the same photo again, the earlier framed copy is replaced. When you drop a folder, photos already inside a `Framed - …` folder are skipped.
+
+If two photos share a name but not a type (for example `IMG_0001.jpg` and `IMG_0001.heic`), both are kept: the second is saved as `IMG_0001_heic_framed.jpg`.
 
 ---
 
