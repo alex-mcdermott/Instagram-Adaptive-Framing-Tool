@@ -145,6 +145,10 @@ xattr -dr com.apple.quarantine
 
 ### 3. Frame your photos
 
+<p align="center">
+  <img src="docs/images/mac-app-window.png" width="465" alt="The Add White Frame app window on macOS, with White/Black border options, Choose Photos and Choose Folder buttons, and Add/Remove Right-Click Menu buttons">
+</p>
+
 **Option A: Right-click in Finder (Quick Actions)**
 
 1. Open **Add White Frame.app** and click **Add to Right-Click Menu** (or double-click **Install Right-Click Menu.command**). This unblocks both apps and adds **Add White Frame** and **Add Black Frame** to Finder's Quick Actions.
