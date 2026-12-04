@@ -1,0 +1,62 @@
+INSTAGRAM ADAPTIVE FRAMING TOOL - MAC
+======================================
+
+This folder contains two apps:
+
+  Add White Frame   - adds a white border
+  Add Black Frame   - adds a black border
+
+
+FIRST TIME ONLY: ALLOW THE APPS TO OPEN
+---------------------------------------
+macOS blocks apps downloaded from the internet that aren't registered with
+Apple. To allow these apps:
+
+1. Double-click "Add White Frame". A message says it can't be opened, or
+   that Apple could not verify it. Click "Done" (or "OK").
+2. Open System Settings > Privacy & Security.
+3. Scroll down to the Security section. Next to the message about
+   "Add White Frame", click "Open Anyway", then confirm with your password
+   or Touch ID.
+4. Do the same for "Add Black Frame" if you want to use it.
+
+You only need to do this once per app.
+
+Comfortable with Terminal? You can allow both apps in one go instead. Type
+the following, add a space, drag this folder into the Terminal window, then
+press Enter:
+
+    xattr -dr com.apple.quarantine
+
+
+USING IT
+--------
+1. Double-click "Add White Frame" or "Add Black Frame". A Terminal window
+   opens with instructions.
+2. Drag your photos (or a whole folder) from Finder into the Terminal
+   window.
+3. Press Enter.
+4. When it is done, press Enter again to open the folder with your framed
+   photos. You can then drop in more photos, or type q and press Enter to
+   finish.
+
+Your framed photos are saved in a new folder called "Framed - White" or
+"Framed - Black" next to the original photos. Your originals are never
+changed.
+
+
+WHAT IT DOES
+------------
+- Landscape, square and portrait photos up to 3:4 get an even border on
+  every side. The border is 8% of the photo's shorter side.
+- Photos taller than 3:4 keep that border at the top and bottom, and extra
+  width is added so the whole frame is 3:4. Instagram then shows the full
+  photo without cropping.
+- The framed photo keeps its colour profile and camera information, and its
+  file date is set to the date the photo was taken.
+
+Supported photo types: JPG, PNG, TIFF, WebP, HEIC and AVIF.
+HEIC and AVIF photos are saved as JPG. (Photos app users: drag photos from
+Photos to a Finder folder first.)
+
+More help: https://github.com/alex-mcdermott/Instagram-Adaptive-Framing-Tool

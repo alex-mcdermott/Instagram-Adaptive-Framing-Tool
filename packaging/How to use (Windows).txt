@@ -1,0 +1,52 @@
+INSTAGRAM ADAPTIVE FRAMING TOOL - WINDOWS
+==========================================
+
+This folder contains two apps:
+
+  Add White Frame.exe   - adds a white border
+  Add Black Frame.exe   - adds a black border
+
+
+EASIEST WAY: DRAG AND DROP
+--------------------------
+1. Select one or more photos (or a whole folder) in File Explorer.
+2. Drag them onto "Add White Frame.exe" or "Add Black Frame.exe".
+3. A window opens and shows the progress. Press Enter to close it when it
+   is done.
+
+Your framed photos are saved in a new folder called "Framed - White" or
+"Framed - Black" next to the original photos. Your originals are never
+changed.
+
+
+GUIDED WAY
+----------
+1. Double-click "Add White Frame.exe" or "Add Black Frame.exe".
+2. Drag your photos (or a folder) from File Explorer into the window.
+3. Press Enter.
+4. When it is done, press Enter again to open the folder with your framed
+   photos. You can then drop in more photos, or type q and press Enter to
+   finish.
+
+
+FIRST TIME YOU OPEN IT
+----------------------
+Windows may show a blue box saying "Windows protected your PC". This happens
+because the app is free and not registered with Microsoft. Click
+"More info", then "Run anyway". You only need to do this once per app.
+
+
+WHAT IT DOES
+------------
+- Landscape, square and portrait photos up to 3:4 get an even border on
+  every side. The border is 8% of the photo's shorter side.
+- Photos taller than 3:4 keep that border at the top and bottom, and extra
+  width is added so the whole frame is 3:4. Instagram then shows the full
+  photo without cropping.
+- The framed photo keeps its colour profile and camera information, and its
+  file date is set to the date the photo was taken.
+
+Supported photo types: JPG, PNG, TIFF, WebP, HEIC and AVIF.
+HEIC and AVIF photos are saved as JPG.
+
+More help: https://github.com/alex-mcdermott/Instagram-Adaptive-Framing-Tool

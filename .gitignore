@@ -1,0 +1,19 @@
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# PyInstaller
+build/
+dist/
+*.spec
+
+# Output from testing
+Framed - */
+*_framed.*
+
+# OS clutter
+.DS_Store
+Thumbs.db
+desktop.ini

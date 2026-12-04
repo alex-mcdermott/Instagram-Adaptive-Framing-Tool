@@ -1,0 +1,105 @@
+name: Build and release
+
+# Builds ready-to-run apps for Windows and macOS.
+# Push a tag such as v1.0.0 to publish them on the Releases page,
+# or run this workflow manually from the Actions tab to just build them.
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: Build (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Windows
+            os: windows-latest
+            asset: Instagram-Adaptive-Framing-Tool-Windows.zip
+          - name: macOS Apple Silicon
+            os: macos-latest
+            asset: Instagram-Adaptive-Framing-Tool-macOS-Apple-Silicon.zip
+          - name: macOS Intel
+            os: macos-15-intel
+            asset: Instagram-Adaptive-Framing-Tool-macOS-Intel.zip
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt pyinstaller
+
+      - name: Build the White and Black apps
+        shell: bash
+        run: |
+          for colour in White Black; do
+            lower=$(echo "$colour" | tr '[:upper:]' '[:lower:]')
+            pyinstaller --noconfirm --onefile --console \
+              --name "Add $colour Frame" \
+              --collect-all pillow_heif \
+              "frame_${lower}.py"
+          done
+
+      - name: Package (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $folder = "package/Instagram Adaptive Framing Tool"
+          New-Item -ItemType Directory -Force $folder | Out-Null
+          Copy-Item dist/*.exe $folder
+          Copy-Item "packaging/How to use (Windows).txt" $folder
+          Compress-Archive -Path $folder -DestinationPath "${{ matrix.asset }}"
+
+      - name: Package (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          folder="package/Instagram Adaptive Framing Tool"
+          mkdir -p "$folder"
+          cp dist/* "$folder/"
+          chmod +x "$folder/Add White Frame" "$folder/Add Black Frame"
+          cp "packaging/How to use (Mac).txt" "$folder/"
+          ditto -c -k --keepParent "$folder" "${{ matrix.asset }}"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.asset }}
+          path: ${{ matrix.asset }}
+
+  release:
+    name: Publish release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: assets
+          merge-multiple: true
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: assets/*.zip
+          body: |
+            ## Download
+
+            | Your computer | Download |
+            |---|---|
+            | Windows 10 / 11 | **Instagram-Adaptive-Framing-Tool-Windows.zip** |
+            | Mac with Apple Silicon (M1 or newer) | **Instagram-Adaptive-Framing-Tool-macOS-Apple-Silicon.zip** |
+            | Mac with an Intel processor | **Instagram-Adaptive-Framing-Tool-macOS-Intel.zip** |
+
+            Not sure which Mac you have? Click the Apple menu > **About This Mac**. If it says *Chip: Apple M…*, choose Apple Silicon. If it says *Processor: Intel…*, choose Intel.
+
+            Unzip the download and follow the included **How to use** file, or see the [README](https://github.com/${{ github.repository }}#readme) for step-by-step instructions.
+          generate_release_notes: true
