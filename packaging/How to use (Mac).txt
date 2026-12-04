@@ -12,7 +12,8 @@ This folder contains:
 FIRST TIME ONLY: MOVE & ALLOW THE APPS
 --------------------------------------
 1. Move this folder (or drag "Add White Frame.app" and "Add Black Frame.app")
-   into Applications or Documents.
+   into Applications or Documents. If your Mac account isn't an
+   administrator, use the Applications folder inside your home folder.
 2. macOS blocks apps downloaded from the internet that aren't registered with
    Apple. To allow everything in this folder in one go, open Terminal, type
    the following, add a space, drag this folder into the Terminal window, and

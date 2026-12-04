@@ -53,7 +53,10 @@ exe = EXE(
     upx=False,
     console=False,
     disable_windowed_traceback=False,
-    argv_emulation=True,
+    # Off: Open With events are handled by Tk (::tk::mac::OpenDocument) for as
+    # long as the app runs. With argv emulation only events that arrive during
+    # startup are seen, so files sent while it is busy or quitting were lost.
+    argv_emulation=False,
     target_arch=None,
     codesign_identity=None,
     entitlements_file=None,

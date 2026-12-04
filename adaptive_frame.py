@@ -40,12 +40,38 @@ if sys.stdout is None:
 if sys.stderr is None:
     sys.stderr = open(os.devnull, "w", encoding="utf-8")
 
-__version__ = "1.2.0"
+__version__ = "1.2.1"
 
 APP_NAME = "Instagram Adaptive Framing Tool"
 DEFAULT_BORDER_PERCENT = 8.0
 TARGET_RATIO = 3 / 4  # width / height of the thinnest frame allowed (3:4 portrait)
 MAX_WORKERS = 4
+
+# macOS "Open With" (AppleEvent) timing. Capture One export recipes fire one
+# event per exported file. macOS takes up to ~0.6 s to deliver each event and
+# drops it if this process exits in the meantime (it is not re-sent to a new
+# instance), so stay alive a while after the last photo and keep listening
+# while quitting. Exports with gaps shorter than ~3.5 s between files always
+# land in the running instance.
+GUI_SHOW_DELAY_MS = 600       # wait this long for an Open With event before showing the window
+HEADLESS_IDLE_MS = 3000       # quit this long after the last photo is framed
+QUIT_DRAIN_S = 1.0            # keep handling events this long while quitting
+LATE_OPEN_GRACE_S = 5.0       # an untouched window this new is closed if photos arrive
+
+# Optional timing log for the macOS Open With handling. Apps started by Finder
+# or Capture One inherit launchd's environment, so enable it with:
+#   launchctl setenv IAF_DEBUG_LOG /tmp/iaf-debug.log
+DEBUG_LOG = os.environ.get("IAF_DEBUG_LOG")
+
+
+def _debug(message: str) -> None:
+    if not DEBUG_LOG:
+        return
+    try:
+        with open(DEBUG_LOG, "a", encoding="utf-8") as log:
+            log.write(f"{time.time():.3f} pid={os.getpid()} {message}\n")
+    except OSError:
+        pass
 
 FILL_COLOURS = {
     "white": {"RGB": (255, 255, 255), "L": 255, "CMYK": (0, 0, 0, 0)},
@@ -215,6 +241,46 @@ def set_file_dates(path: Path, taken: datetime) -> None:
 # Image processing
 # --------------------------------------------------------------------------- #
 
+# TIFF tags that describe how the pixels are stored rather than the photo. They
+# appear in getexif() for TIFF sources and must not be copied to the new file.
+_IMAGE_STRUCTURE_TAGS = {
+    254, 255, 256, 257, 258, 259, 262, 263, 266, 273, 277, 278, 279, 284,
+    317, 318, 319, 320, 322, 323, 324, 325, 338, 339, 513, 514, 529, 530,
+    531, 532, 700, 33723, 34377, 34675,
+}
+_RESOLUTION_TAGS = {282, 283, 296}
+_ORIENTATION_TAG = 0x0112
+
+
+def _portable_exif(exif: "Image.Exif", drop_resolution: bool) -> "Image.Exif":
+    """Return EXIF safe to write to the framed copy.
+
+    Loads the Exif and GPS sub-IFDs (so they are kept), drops the rotation flag
+    (the pixels are rotated instead) and drops TIFF image-structure tags.
+    """
+    for ifd in (0x8769, 0x8825):
+        if ifd in exif:
+            try:
+                exif.get_ifd(ifd)
+            except Exception:
+                pass
+    drop = _IMAGE_STRUCTURE_TAGS | {_ORIENTATION_TAG}
+    if drop_resolution:
+        drop |= _RESOLUTION_TAGS
+    for tag in [t for t in exif if t in drop]:
+        del exif[tag]
+    return exif
+
+
+def _exif_for_tiff(exif: "Image.Exif") -> "Image.Exif":
+    """Pillow writes ComponentsConfiguration with the wrong type in TIFFs."""
+    try:
+        exif.get_ifd(0x8769).pop(0x9101, None)
+    except Exception:
+        pass
+    return exif
+
+
 def _normalise_mode(image: "Image.Image") -> "Image.Image":
     """Convert to a mode we can pad: RGB, L, CMYK, or RGBA (to be flattened)."""
     if image.mode in ("RGB", "L", "CMYK"):
@@ -229,10 +295,35 @@ def _normalise_mode(image: "Image.Image") -> "Image.Image":
     return image.convert("RGB")
 
 
+def _output_stem(source: Path) -> str:
+    """Return the stem to use for a framed copy of ``source``.
+
+    Photos that share a name but not an extension (e.g. IMG_0001.jpg and
+    IMG_0001.heic, or IMG_0001.tif and IMG_0001.tiff) would otherwise both be
+    saved as IMG_0001_framed.jpg and overwrite each other. The file whose
+    extension ranks first in OUTPUT_FORMATS keeps the plain name; the others
+    get their extension added (IMG_0001_heic_framed.jpg).
+    """
+    ext = source.suffix.lower()
+    out_ext = OUTPUT_FORMATS[ext][1]
+    order = list(OUTPUT_FORMATS)
+    for rival_ext in order:
+        if rival_ext == ext or OUTPUT_FORMATS[rival_ext][1] != out_ext:
+            continue
+        for candidate in (source.with_suffix(rival_ext), source.with_suffix(rival_ext.upper())):
+            try:
+                if candidate.is_file() and not os.path.samefile(candidate, source):
+                    if order.index(rival_ext) < order.index(ext):
+                        return f"{source.stem}_{ext.lstrip('.')}"
+            except OSError:
+                continue
+    return source.stem
+
+
 def output_path_for(source: Path, colour: str, output_dir: Path | None) -> Path:
     _, extension = OUTPUT_FORMATS[source.suffix.lower()]
     folder = output_dir or source.parent / f"{OUTPUT_FOLDER_PREFIX}{colour.title()}"
-    return folder / f"{source.stem}{OUTPUT_SUFFIX}{extension}"
+    return folder / f"{_output_stem(source)}{OUTPUT_SUFFIX}{extension}"
 
 
 def frame_image(source: Path, colour: str, border_percent: float,
@@ -250,16 +341,23 @@ def frame_image(source: Path, colour: str, border_percent: float,
                 original.load()
                 icc_profile = original.info.get("icc_profile")
                 dpi = original.info.get("dpi")
+                is_tiff = original.format == "TIFF"
+                bits = original.tag_v2.get(258) if is_tiff else None
                 # Apply the camera's rotation flag so portraits are treated as portraits.
                 photo = ImageOps.exif_transpose(original)
+                # Read EXIF from the original: for TIFFs, exif_transpose() returns
+                # a copy without any of it. Load the sub-IFDs while the file is
+                # still open so they are written back out.
+                exif = _portable_exif(original.getexif(), drop_resolution=is_tiff)
             break
         except (PermissionError, OSError):
             if attempt == 3:
                 raise
             time.sleep(0.15)
 
-    exif = photo.getexif()
     taken = exif_date_taken(exif)
+    if bits and max(bits if isinstance(bits, tuple) else (bits,)) > 8:
+        notes.append("16-bit TIFF saved as 8-bit")
     photo = _normalise_mode(photo)
 
     width, height = photo.size
@@ -283,11 +381,15 @@ def frame_image(source: Path, colour: str, border_percent: float,
         options.update(quality=95, method=4)
     elif save_format == "PNG":
         options.update(optimize=False)
+    # TIFFs are saved uncompressed: Pillow's compressed (libtiff) TIFF writer
+    # can't write the Exif sub-IFD, which holds the date taken.
 
-    exif_bytes = exif.tobytes() if len(exif) and save_format != "TIFF" else None
+    if save_format == "TIFF":
+        exif = _exif_for_tiff(exif)
+    exif_bytes = exif.tobytes() if len(exif) else None
     try:
         canvas.save(destination, save_format, **options, **({"exif": exif_bytes} if exif_bytes else {}))
-    except (ValueError, OSError):
+    except (ValueError, OSError, RuntimeError):
         if not exif_bytes:
             raise
         canvas.save(destination, save_format, **options)
@@ -825,18 +927,36 @@ def guided_mode(colour: str | None, border_percent: float, output_dir: Path | No
 # Native GUI & macOS Open With / AppleEvent handler
 # --------------------------------------------------------------------------- #
 
-def _notify_macos(title: str, message: str) -> None:
+def _osascript(script: str, wait: bool) -> None:
+    command = ["osascript", "-e", script]
+    if wait:
+        subprocess.run(command, check=False, capture_output=True)
+    else:
+        # Don't block the event loop: Open With events that arrive while a
+        # notification or alert is on screen must still be handled.
+        subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         start_new_session=True)
+
+
+def _notify_macos(title: str, message: str, wait: bool = True) -> None:
     if sys.platform != "darwin":
         return
     safe_title = title.replace("\\", "\\\\").replace('"', '\\"')
     safe_msg = message.replace("\\", "\\\\").replace('"', '\\"')
-    subprocess.run(
-        ["osascript", "-e", f'display notification "{safe_msg}" with title "{safe_title}"'],
-        check=False, capture_output=True,
-    )
+    _osascript(f'display notification "{safe_msg}" with title "{safe_title}"', wait)
 
 
-def _show_dialog(title: str, message: str, error: bool = False) -> None:
+def _show_dialog(title: str, message: str, error: bool = False, wait: bool = True) -> None:
+    if sys.platform == "darwin" and not wait:
+        safe_title = title.replace("\\", "\\\\").replace('"', '\\"')
+        safe_msg = message.replace("\\", "\\\\").replace('"', '\\"')
+        kind = "warning" if error else "informational"
+        _osascript(f'display alert "{safe_title}" message "{safe_msg}" as {kind}', wait=False)
+        return
+    _show_dialog_blocking(title, message, error)
+
+
+def _show_dialog_blocking(title: str, message: str, error: bool = False) -> None:
     if sys.platform == "win32":
         import ctypes
 
@@ -882,39 +1002,59 @@ def run_gui_or_appleevent_mode(default_colour: str | None, border_percent: float
 
     state = {
         "gui_shown": False,
+        "gui_shown_at": 0.0,
+        "user_interacted": False,
         "headless_open": False,
         "active_jobs": 0,
+        "events_received": 0,
         "total_framed": 0,
         "total_seen": 0,
         "errors": [],
+        "reported_framed": 0,
+        "reported_errors": 0,
         "folders": set(),
         "settle_after_id": None,
     }
     state_lock = threading.Lock()
 
+    def mark_interacted(*_args) -> None:
+        state["user_interacted"] = True
+
     def schedule_headless_finish() -> None:
         if state["settle_after_id"] is not None:
             root.after_cancel(state["settle_after_id"])
-        state["settle_after_id"] = root.after(450, finish_headless_if_idle)
+        state["settle_after_id"] = root.after(HEADLESS_IDLE_MS, finish_headless_if_idle)
+
+    def report_headless_results() -> None:
+        # Report only what is new since the last report (late events can start
+        # a second round after the first summary was shown).
+        with state_lock:
+            framed = state["total_framed"] - state["reported_framed"]
+            errors = state["errors"][state["reported_errors"]:]
+            state["reported_framed"] = state["total_framed"]
+            state["reported_errors"] = len(state["errors"])
+            colour = chosen_colour.get()
+        app_label = f"Add {colour.title()} Frame"
+        folder_label = f"{OUTPUT_FOLDER_PREFIX}{colour.title()}"
+        noun = "photo" if framed == 1 else "photos"
+        if errors:
+            summary = "\n".join(errors[:6])
+            if len(errors) > 6:
+                summary += f"\n…and {len(errors) - 6} more."
+            if framed:
+                summary = f"Saved {framed} framed {noun} in '{folder_label}'.\n\n{summary}"
+            _show_dialog(app_label, summary, error=True, wait=False)
+        elif framed:
+            _notify_macos(app_label, f"Saved {framed} framed {noun} in '{folder_label}'.", wait=False)
 
     def finish_headless_if_idle() -> None:
+        state["settle_after_id"] = None
         with state_lock:
             if state["active_jobs"] > 0:
                 schedule_headless_finish()
                 return
-            framed = state["total_framed"]
-            errors = list(state["errors"])
-            colour = chosen_colour.get()
-        app_label = f"Add {colour.title()} Frame"
-        if errors:
-            summary = "\n".join(errors[:6])
-            _show_dialog(f"{app_label}", summary, error=True)
-        elif framed:
-            noun = "photo" if framed == 1 else "photos"
-            _notify_macos(
-                app_label,
-                f"Saved {framed} framed {noun} in '{OUTPUT_FOLDER_PREFIX}{colour.title()}'.",
-            )
+        report_headless_results()
+        _debug("idle: quitting main loop")
         root.quit()
 
     def process_paths_async(raw_paths: list[str], interactive: bool) -> None:
@@ -965,8 +1105,22 @@ def run_gui_or_appleevent_mode(default_colour: str | None, border_percent: float
         threading.Thread(target=worker, daemon=True).start()
 
     def on_mac_open_documents(*doc_paths: str) -> None:
+        _debug(f"open-documents {[Path(p).name for p in doc_paths]}")
         if not doc_paths:
             return
+        state["events_received"] += 1
+        if (
+            state["gui_shown"]
+            and not state["user_interacted"]
+            and time.monotonic() - state["gui_shown_at"] < LATE_OPEN_GRACE_S
+        ):
+            # The window was only shown because the Open With event arrived
+            # late (e.g. a busy Mac during a Capture One export). Nobody is
+            # using it, so go back to quietly framing in the background and
+            # quit afterwards instead of leaving a window (and its dialogs)
+            # open, possibly hidden behind other apps.
+            root.withdraw()
+            state["gui_shown"] = False
         if not state["gui_shown"]:
             state["headless_open"] = True
         process_paths_async(list(doc_paths), interactive=state["gui_shown"])
@@ -981,6 +1135,8 @@ def run_gui_or_appleevent_mode(default_colour: str | None, border_percent: float
         if state["headless_open"]:
             return
         state["gui_shown"] = True
+        state["gui_shown_at"] = time.monotonic()
+        _debug("showing window")
 
         # Switch from background accessory to regular foreground window on macOS
         if sys.platform == "darwin":
@@ -1016,12 +1172,12 @@ def run_gui_or_appleevent_mode(default_colour: str | None, border_percent: float
         colour_row = ttk.Frame(pad)
         colour_row.grid(row=2, column=0, columnspan=2, sticky="w", pady=(0, 14))
         ttk.Label(colour_row, text="Border colour:").pack(side="left", padx=(0, 10))
-        ttk.Radiobutton(colour_row, text="White", value="white", variable=chosen_colour).pack(
-            side="left", padx=(0, 10)
-        )
-        ttk.Radiobutton(colour_row, text="Black", value="black", variable=chosen_colour).pack(
-            side="left"
-        )
+        ttk.Radiobutton(colour_row, text="White", value="white", variable=chosen_colour,
+                        command=mark_interacted).pack(side="left", padx=(0, 10))
+        ttk.Radiobutton(colour_row, text="Black", value="black", variable=chosen_colour,
+                        command=mark_interacted).pack(side="left")
+        root.bind("<ButtonPress>", mark_interacted, add="+")
+        root.bind("<KeyPress>", mark_interacted, add="+")
 
         def pick_photos() -> None:
             exts = " ".join(f"*{ext}" for ext in sorted(supported_extensions()))
@@ -1087,11 +1243,44 @@ def run_gui_or_appleevent_mode(default_colour: str | None, border_percent: float
         root.deiconify()
         root.lift()
 
-    delay_ms = 250 if sys.platform == "darwin" else 0
+    _debug(f"start argv={sys.argv[1:]}")
+    delay_ms = GUI_SHOW_DELAY_MS if sys.platform == "darwin" else 0
     root.after(delay_ms, build_and_show_gui)
-    root.mainloop()
-    root.destroy()
-    return 1 if state["errors"] and not state["total_framed"] else 0
+    while True:
+        root.mainloop()
+        if state["gui_shown"]:
+            break  # the user closed the window
+        # macOS may deliver another Open With event (e.g. the next file of a
+        # Capture One export) while we are on our way out. Keep pumping events
+        # for a moment and go back to work if one turns up, so it isn't lost.
+        seen = state["events_received"]
+        deadline = time.monotonic() + QUIT_DRAIN_S
+        try:
+            while time.monotonic() < deadline and state["events_received"] == seen:
+                root.update()
+                time.sleep(0.01)
+        except tk.TclError:
+            break
+        if state["events_received"] == seen and state["active_jobs"] == 0:
+            _debug("drain: nothing new, exiting")
+            break
+        _debug("drain: new event, back to work")
+        if state["settle_after_id"] is None:
+            schedule_headless_finish()
+    exit_code = 1 if state["errors"] and not state["total_framed"] else 0
+    if state["headless_open"] and not state["gui_shown"]:
+        # Leave at once: macOS still routes Open With events to this process
+        # until it is gone, and anything sent during a slow interpreter
+        # shutdown would be lost. All photos are saved and the summary
+        # notification or alert runs in its own process.
+        sys.stdout.flush()
+        sys.stderr.flush()
+        os._exit(exit_code)
+    try:
+        root.destroy()
+    except tk.TclError:
+        pass  # already destroyed by closing the window
+    return exit_code
 
 
 # --------------------------------------------------------------------------- #
