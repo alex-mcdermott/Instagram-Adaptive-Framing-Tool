@@ -331,3 +331,9 @@ python packaging/build_apps.py
 ### Note on Git
 
 This repository uses Git's **SHA-256** object format. Cloning it needs Git 2.30 or newer; Git detects the format automatically when you clone.
+
+---
+
+## License
+
+Released under the [MIT License](LICENSE).
