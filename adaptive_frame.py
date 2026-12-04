@@ -21,15 +21,18 @@ from __future__ import annotations
 import argparse
 import concurrent.futures
 import os
+import plistlib
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 import threading
+import uuid
 from datetime import datetime
 from pathlib import Path
 
-__version__ = "1.0.0"
+__version__ = "1.1.0"
 
 APP_NAME = "Instagram Adaptive Framing Tool"
 DEFAULT_BORDER_PERCENT = 8.0
@@ -389,6 +392,265 @@ def open_folder(folder: Path) -> None:
 
 
 # --------------------------------------------------------------------------- #
+# Right-click context menu (Windows & macOS)
+# --------------------------------------------------------------------------- #
+
+WINDOWS_MENU_CLASSES = (
+    r"SystemFileAssociations\image\shell",
+    r"SystemFileAssociations\.heic\shell",
+    r"SystemFileAssociations\.heif\shell",
+    r"SystemFileAssociations\.avif\shell",
+    r"SystemFileAssociations\.webp\shell",
+)
+
+CONTEXT_MENU_ITEMS = (
+    ("InstagramAdaptiveFrame1White", "Add White Frame", "white"),
+    ("InstagramAdaptiveFrame2Black", "Add Black Frame", "black"),
+)
+
+
+def _resolve_colour_command(colour: str) -> tuple[list[str], Path | None]:
+    """Return (argv_prefix, icon_path) to invoke the White or Black framer."""
+    if getattr(sys, "frozen", False):
+        current_exe = Path(sys.executable).resolve()
+        app_dir = current_exe.parent
+        suffix = ".exe" if sys.platform == "win32" else ""
+        sibling = app_dir / f"Add {colour.title()} Frame{suffix}"
+        if sibling.exists():
+            return [str(sibling), "-c", colour], sibling
+        return [str(current_exe), "-c", colour], current_exe
+
+    py_exe = Path(sys.executable).resolve()
+    script_dir = Path(__file__).resolve().parent
+    entry = script_dir / f"frame_{colour}.py"
+    if entry.exists():
+        return [str(py_exe), str(entry)], py_exe
+    return [str(py_exe), str(Path(__file__).resolve()), "-c", colour], py_exe
+
+
+def install_windows_context_menu(reg_prefix: str = r"Software\Classes") -> None:
+    import winreg
+
+    for subkey_name, label, colour in CONTEXT_MENU_ITEMS:
+        cmd_args, icon_path = _resolve_colour_command(colour)
+        command_str = " ".join(f'"{arg}"' for arg in [*cmd_args, "--pause-on-error", "%1"])
+        for cls_shell in WINDOWS_MENU_CLASSES:
+            verb_path = f"{reg_prefix}\\{cls_shell}\\{subkey_name}"
+            with winreg.CreateKey(winreg.HKEY_CURRENT_USER, verb_path) as verb_key:
+                winreg.SetValueEx(verb_key, "", 0, winreg.REG_SZ, label)
+                winreg.SetValueEx(verb_key, "MultiSelectModel", 0, winreg.REG_SZ, "Player")
+                if icon_path is not None:
+                    winreg.SetValueEx(verb_key, "Icon", 0, winreg.REG_SZ, f'"{icon_path}"')
+            with winreg.CreateKey(winreg.HKEY_CURRENT_USER, f"{verb_path}\\command") as cmd_key:
+                winreg.SetValueEx(cmd_key, "", 0, winreg.REG_SZ, command_str)
+
+
+def uninstall_windows_context_menu(reg_prefix: str = r"Software\Classes") -> int:
+    import winreg
+
+    removed = 0
+    for subkey_name, _, _ in CONTEXT_MENU_ITEMS:
+        for cls_shell in WINDOWS_MENU_CLASSES:
+            verb_path = f"{reg_prefix}\\{cls_shell}\\{subkey_name}"
+            for leaf in (f"{verb_path}\\command", verb_path):
+                try:
+                    winreg.DeleteKey(winreg.HKEY_CURRENT_USER, leaf)
+                    if leaf == verb_path:
+                        removed += 1
+                except FileNotFoundError:
+                    pass
+    return removed
+
+
+def build_macos_workflow_plists(label: str, colour: str,
+                                cmd_args: list[str]) -> tuple[bytes, bytes]:
+    """Build (info_plist_bytes, document_wflow_bytes) for a Finder Quick Action."""
+    info_plist = {
+        "NSServices": [
+            {
+                "NSBackgroundColorName": "background",
+                "NSIconName": "NSActionTemplate",
+                "NSMenuItem": {"default": label},
+                "NSMessage": "runWorkflowAsService",
+                "NSRequiredContext": {"NSApplicationIdentifier": "com.apple.finder"},
+                "NSSendFileTypes": ["public.image"],
+            }
+        ]
+    }
+
+    quoted_cmd = " ".join(shlex.quote(part) for part in [*cmd_args, "--no-pause"])
+    folder_label = f"{OUTPUT_FOLDER_PREFIX}{colour.title()}"
+    shell_script = (
+        'export PATH="/usr/bin:/bin:/usr/sbin:/sbin:$PATH"\n'
+        f'output=$({quoted_cmd} "$@" 2>&1)\n'
+        "status=$?\n"
+        "if [ $status -eq 0 ]; then\n"
+        f'  osascript -e \'display notification "Saved in {folder_label} next to your originals." '
+        f'with title "{label}"\' >/dev/null 2>&1 || true\n'
+        "else\n"
+        '  msg=$(printf \'%s\' "$output" | tail -n 5 | tr \'"\' "\'")\n'
+        f'  osascript -e "display alert \\"{label} failed\\" message \\"$msg\\" as warning" '
+        ">/dev/null 2>&1 || true\n"
+        "  exit $status\n"
+        "fi\n"
+    )
+
+    input_uuid = str(uuid.uuid4()).upper()
+    output_uuid = str(uuid.uuid4()).upper()
+    action_uuid = str(uuid.uuid4()).upper()
+
+    document_wflow = {
+        "AMApplicationBuild": "523",
+        "AMApplicationVersion": "2.10",
+        "AMDocumentVersion": "2",
+        "actions": [
+            {
+                "action": {
+                    "AMAccepts": {
+                        "Container": "List",
+                        "Optional": True,
+                        "Types": ["com.apple.cocoa.string"],
+                    },
+                    "AMActionVersion": "2.0.3",
+                    "AMApplication": ["Automator"],
+                    "AMParameterProperties": {
+                        "COMMAND_STRING": {},
+                        "CheckedForUserDefaultShell": {},
+                        "inputMethod": {},
+                        "shell": {},
+                        "source": {},
+                    },
+                    "AMProvides": {
+                        "Container": "List",
+                        "Types": ["com.apple.cocoa.string"],
+                    },
+                    "ActionBundlePath": "/System/Library/Automator/Run Shell Script.action",
+                    "ActionName": "Run Shell Script",
+                    "ActionParameters": {
+                        "COMMAND_STRING": shell_script,
+                        "CheckedForUserDefaultShell": True,
+                        "inputMethod": 1,
+                        "shell": "/bin/sh",
+                        "source": "",
+                    },
+                    "BundleIdentifier": "com.apple.RunShellScript",
+                    "CFBundleVersion": "2.0.3",
+                    "CanShowSelectedItemsWhenRun": False,
+                    "CanShowWhenRun": True,
+                    "Category": ["AMCategoryUtilities"],
+                    "Class Name": "RunShellScriptAction",
+                    "InputUUID": input_uuid,
+                    "Keywords": ["Shell", "Script", "Command", "Run", "Unix"],
+                    "OutputUUID": output_uuid,
+                    "UUID": action_uuid,
+                    "UnlocalizedApplications": ["Automator"],
+                    "arguments": {
+                        "0": {"default value": 0, "name": "inputMethod", "required": "0", "type": "0", "uuid": "0"},
+                        "1": {"default value": "", "name": "source", "required": "0", "type": "0", "uuid": "1"},
+                        "2": {"default value": False, "name": "CheckedForUserDefaultShell", "required": "0", "type": "0", "uuid": "2"},
+                        "3": {"default value": "", "name": "COMMAND_STRING", "required": "0", "type": "0", "uuid": "3"},
+                        "4": {"default value": "/bin/sh", "name": "shell", "required": "0", "type": "0", "uuid": "4"},
+                    },
+                    "isViewVisible": True,
+                    "location": "504.500000:433.000000",
+                    "nibPath": "/System/Library/Automator/Run Shell Script.action/Contents/Resources/English.lproj/main.nib",
+                },
+                "isViewVisible": True,
+            }
+        ],
+        "connectors": {},
+        "workflowMetaData": {
+            "serviceApplicationBundleID": "com.apple.finder",
+            "serviceApplicationPath": "/System/Library/CoreServices/Finder.app",
+            "serviceInputTypeIdentifier": "com.apple.Automator.fileSystemObject.image",
+            "serviceOutputTypeIdentifier": "com.apple.Automator.nothing",
+            "serviceProcessesInput": 0,
+            "workflowTypeIdentifier": "com.apple.Automator.servicesMenu",
+        },
+    }
+    return (
+        plistlib.dumps(info_plist, fmt=plistlib.FMT_XML),
+        plistlib.dumps(document_wflow, fmt=plistlib.FMT_XML),
+    )
+
+
+def _refresh_macos_services() -> None:
+    pbs = Path("/System/Library/CoreServices/pbs")
+    if pbs.exists():
+        subprocess.run([str(pbs), "-update"], check=False, capture_output=True)
+
+
+def install_macos_context_menu(services_dir: Path | None = None) -> list[Path]:
+    target_dir = services_dir or (Path.home() / "Library" / "Services")
+    target_dir.mkdir(parents=True, exist_ok=True)
+
+    if getattr(sys, "frozen", False):
+        app_dir = Path(sys.executable).resolve().parent
+        subprocess.run(
+            ["xattr", "-dr", "com.apple.quarantine", str(app_dir)],
+            check=False, capture_output=True,
+        )
+
+    created: list[Path] = []
+    for _, label, colour in CONTEXT_MENU_ITEMS:
+        cmd_args, _ = _resolve_colour_command(colour)
+        info_bytes, wflow_bytes = build_macos_workflow_plists(label, colour, cmd_args)
+        bundle_contents = target_dir / f"{label}.workflow" / "Contents"
+        bundle_contents.mkdir(parents=True, exist_ok=True)
+        (bundle_contents / "Info.plist").write_bytes(info_bytes)
+        (bundle_contents / "document.wflow").write_bytes(wflow_bytes)
+        created.append(bundle_contents.parent)
+
+    _refresh_macos_services()
+    return created
+
+
+def uninstall_macos_context_menu(services_dir: Path | None = None) -> int:
+    target_dir = services_dir or (Path.home() / "Library" / "Services")
+    removed = 0
+    for _, label, _ in CONTEXT_MENU_ITEMS:
+        bundle = target_dir / f"{label}.workflow"
+        if bundle.exists():
+            shutil.rmtree(bundle)
+            removed += 1
+    _refresh_macos_services()
+    return removed
+
+
+def install_context_menu() -> bool:
+    if sys.platform == "win32":
+        install_windows_context_menu()
+        print('\nAdded "Add White Frame" and "Add Black Frame" to your right-click menu!')
+        print("  * In File Explorer, right-click one or more photos.")
+        print("  * On Windows 11, click 'Show more options' (or hold Shift while")
+        print("    right-clicking) to see 'Add White Frame' and 'Add Black Frame'.")
+        print("  * Note: if you move this app folder later, run this installer again.")
+        return True
+    if sys.platform == "darwin":
+        install_macos_context_menu()
+        print('\nAdded "Add White Frame" and "Add Black Frame" to Finder Quick Actions!')
+        print("  * In Finder, right-click (or Control-click) one or more photos,")
+        print("    point to 'Quick Actions', and choose 'Add White Frame' or 'Add Black Frame'.")
+        print("  * Note: if you move this app folder later, run this installer again.")
+        return True
+    print("\nAutomatic right-click menu setup is only supported on Windows and macOS.")
+    return False
+
+
+def uninstall_context_menu() -> bool:
+    if sys.platform == "win32":
+        uninstall_windows_context_menu()
+        print('\nRemoved "Add White Frame" and "Add Black Frame" from your right-click menu.')
+        return True
+    if sys.platform == "darwin":
+        uninstall_macos_context_menu()
+        print('\nRemoved "Add White Frame" and "Add Black Frame" from Finder Quick Actions.')
+        return True
+    print("\nAutomatic right-click menu removal is only supported on Windows and macOS.")
+    return False
+
+
+# --------------------------------------------------------------------------- #
 # Guided mode
 # --------------------------------------------------------------------------- #
 
@@ -450,6 +712,9 @@ def guided_mode(colour: str | None, border_percent: float, output_dir: Path | No
             print("        onto this window. You can drop several photos, or a")
             print("        whole folder.")
             print("STEP 2: Press Enter.\n")
+            if sys.platform in ("win32", "darwin"):
+                print("Tip: Type menu and press Enter to add 'Add White Frame' and")
+                print("     'Add Black Frame' to your right-click menu (or unmenu to remove).\n")
             print("(To finish, type q and press Enter, or just close this window.)")
         else:
             print("\nTo frame more photos, drop them here and press Enter.")
@@ -460,8 +725,15 @@ def guided_mode(colour: str | None, border_percent: float, output_dir: Path | No
             text = input("\nPhotos: ")
         except EOFError:
             return
-        if text.strip().lower() in ("q", "quit", "exit"):
+        cmd = text.strip().lower()
+        if cmd in ("q", "quit", "exit"):
             return
+        if cmd in ("menu", "install-menu"):
+            install_context_menu()
+            continue
+        if cmd in ("unmenu", "remove-menu", "uninstall-menu"):
+            uninstall_context_menu()
+            continue
         paths = parse_dropped_paths(text)
         if not paths:
             print("Nothing was dropped. Drag photos onto this window, then press Enter.")
@@ -501,6 +773,13 @@ def build_parser(default_colour: str | None) -> argparse.ArgumentParser:
                              "<Colour>' folder next to each photo)")
     parser.add_argument("--no-pause", action="store_true",
                         help="don't wait for Enter before closing (for scripts)")
+    parser.add_argument("--pause-on-error", action="store_true",
+                        help="close automatically on success, wait for Enter only on error")
+    menu_group = parser.add_mutually_exclusive_group()
+    menu_group.add_argument("--install-context-menu", action="store_true",
+                            help="add 'Add White Frame' and 'Add Black Frame' to the OS right-click menu")
+    menu_group.add_argument("--uninstall-context-menu", action="store_true",
+                            help="remove 'Add White Frame' and 'Add Black Frame' from the OS right-click menu")
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     return parser
 
@@ -512,13 +791,25 @@ def main(default_colour: str | None = None) -> int:
         return 2
 
     try:
+        if args.install_context_menu:
+            ok = install_context_menu()
+            if not args.no_pause and (not args.pause_on_error or not ok):
+                pause("\nPress Enter to close...")
+            return 0 if ok else 1
+
+        if args.uninstall_context_menu:
+            ok = uninstall_context_menu()
+            if not args.no_pause and (not args.pause_on_error or not ok):
+                pause("\nPress Enter to close...")
+            return 0 if ok else 1
+
         if not args.paths:
             guided_mode(args.colour, args.border, args.output)
             return 0
 
         colour = args.colour
         if colour is None:
-            colour = "white" if args.no_pause else ask_colour()
+            colour = "white" if (args.no_pause or args.pause_on_error) else ask_colour()
             if colour is None:
                 return 1
 
@@ -532,7 +823,8 @@ def main(default_colour: str | None = None) -> int:
             return 1
 
         succeeded, _ = run_batch(images, colour, args.border, args.output)
-        if not args.no_pause:
+        all_ok = succeeded == len(images) and not problems
+        if not args.no_pause and (not args.pause_on_error or not all_ok):
             pause("\nPress Enter to close...")
         return 0 if succeeded == len(images) else 1
     except KeyboardInterrupt:

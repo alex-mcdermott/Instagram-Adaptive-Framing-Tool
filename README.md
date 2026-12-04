@@ -65,9 +65,9 @@ You don't need to install anything else. Everything the app needs is included.
 
 1. Open your **Downloads** folder.
 2. Right-click **Instagram-Adaptive-Framing-Tool-Windows.zip** and choose **Extract All…**, then click **Extract**.
-3. Move the extracted **Instagram Adaptive Framing Tool** folder somewhere handy, such as your Desktop or Documents.
+3. Move the extracted **Instagram Adaptive Framing Tool** folder somewhere permanent, such as your Documents or Desktop.
 
-Inside you'll find **Add White Frame.exe** and **Add Black Frame.exe**.
+Inside you'll find **Add White Frame.exe**, **Add Black Frame.exe**, and **Install Right-Click Menu.bat**.
 
 ### 2. The first time you open it
 
@@ -75,15 +75,23 @@ Windows may show a blue box saying **"Windows protected your PC"**. This happens
 
 ### 3. Frame your photos
 
-You can use either of these methods.
+You can use whichever method you prefer:
 
-**Option A: drag and drop (quickest)**
+**Option A: Right-click menu (easiest once set up)**
+
+1. Double-click **Install Right-Click Menu.bat** (or type `menu` inside either app).
+2. In File Explorer, select one or more photos and right-click them:
+   - **Windows 11:** click **Show more options** (or hold **Shift** while right-clicking), then click **Add White Frame** or **Add Black Frame**.
+   - **Windows 10:** click **Add White Frame** or **Add Black Frame** directly.
+3. To remove the right-click options later, double-click **Remove Right-Click Menu.bat**. *(If you move the app folder later, run **Install Right-Click Menu.bat** again.)*
+
+**Option B: Drag and drop**
 
 1. In File Explorer, select one or more photos, or a whole folder of photos.
 2. Drag them onto **Add White Frame.exe** or **Add Black Frame.exe** and let go.
 3. A window opens and shows each photo as it's framed. When it says **Finished**, press **Enter** to close it.
 
-**Option B: guided mode**
+**Option C: Guided mode**
 
 1. Double-click **Add White Frame.exe** or **Add Black Frame.exe**. A window opens with instructions.
 2. Drag your photos (or a folder) from File Explorer **into that window** and let go. Their file paths will appear.
@@ -100,24 +108,23 @@ You can use either of these methods.
 ### 1. Unzip the download
 
 1. Open your **Downloads** folder in Finder.
-2. Double-click the **.zip** file you downloaded. A folder called **Instagram Adaptive Framing Tool** appears.
-3. Move that folder somewhere handy, such as **Applications** or **Documents**.
+2. Double-click **Instagram-Adaptive-Framing-Tool-macOS.zip**. A folder called **Instagram Adaptive Framing Tool** appears.
+3. Move that folder somewhere permanent, such as **Applications** or **Documents**.
 
-Inside you'll find **Add White Frame** and **Add Black Frame**.
+Inside you'll find **Add White Frame**, **Add Black Frame**, and **Install Right-Click Menu.command**.
 
 ### 2. The first time: allow the apps to open
 
-macOS blocks apps downloaded from the internet that aren't registered with Apple, so you need to allow each app once:
+macOS blocks apps downloaded from the internet that aren't registered with Apple, so you need to allow them once:
 
-1. Double-click **Add White Frame**. macOS says it can't be opened, or that Apple could not verify it. Click **Done** (or **OK**).
+1. Double-click **Install Right-Click Menu.command** (or **Add White Frame**). macOS says it can't be opened, or that Apple could not verify it. Click **Done** (or **OK**).
 2. Open **System Settings** and click **Privacy & Security** in the sidebar.
-3. Scroll down to the **Security** section. Next to the message about "Add White Frame", click **Open Anyway**, then confirm with your password or Touch ID.
-4. If you want to use **Add Black Frame** too, repeat these steps for it.
+3. Scroll down to the **Security** section. Next to the message about what you clicked, click **Open Anyway**, then confirm with your password or Touch ID.
 
 <details>
-<summary><b>Comfortable with Terminal? Allow both apps in one go</b></summary>
+<summary><b>Comfortable with Terminal? Allow the whole folder in one go</b></summary>
 
-Open **Terminal**, type the following (with a space at the end), drag the **Instagram Adaptive Framing Tool** folder into the Terminal window, and press **Enter**:
+Open **Terminal**, type the following (with a space at the end), drag the **Instagram Adaptive Framing Tool** folder into the Terminal window, and press **Return**:
 
 ```bash
 xattr -dr com.apple.quarantine 
@@ -126,6 +133,15 @@ xattr -dr com.apple.quarantine
 </details>
 
 ### 3. Frame your photos
+
+**Option A: Right-click in Finder (Quick Actions)**
+
+1. Double-click **Install Right-Click Menu.command** (or open either app and type `menu` + **Return**). This unblocks both apps and adds **Add White Frame** and **Add Black Frame** to Finder's Quick Actions.
+2. In Finder, select one or more photos, **right-click** (or Control-click) them, point to **Quick Actions**, and choose **Add White Frame** or **Add Black Frame**.
+3. macOS shows a notification as soon as your framed photos are saved next to the originals.
+4. To remove the Quick Actions later, double-click **Remove Right-Click Menu.command**. *(If you move the app folder later, run **Install Right-Click Menu.command** again.)*
+
+**Option B: Guided mode**
 
 1. Double-click **Add White Frame** or **Add Black Frame**. A **Terminal** window opens with instructions. (It can take a few seconds to start the first time.)
 2. Drag your photos (or a whole folder) from Finder **into the Terminal window** and let go. Their file paths will appear.
@@ -186,6 +202,13 @@ Follow the steps in [allow the apps to open](#2-the-first-time-allow-the-apps-to
 </details>
 
 <details>
+<summary><b>Right-click menu options aren't showing up</b></summary>
+
+- **Windows 11:** Windows hides custom right-click options behind **Show more options** (or hold **Shift** while right-clicking). Make sure you're right-clicking an image file, not a folder.
+- **Mac:** Make sure you're right-clicking an image file in Finder and pointing to **Quick Actions**. If they still don't appear, check **System Settings > General > Login Items & Extensions > Finder** (or **Privacy & Security > Extensions > Finder** on older macOS) and ensure **Add White Frame** and **Add Black Frame** are ticked.
+</details>
+
+<details>
 <summary><b>Nothing happens when I drag photos into the window</b></summary>
 
 Drop the photos onto the **text area** of the window, then press **Enter**. On Windows, dragging into a window doesn't work if the app was started with **Run as administrator**, so open it normally. You can also drag photos directly onto the app's icon instead (Windows only).
@@ -233,6 +256,9 @@ python adaptive_frame.py [photos or folders...] [options]
 | `-b 8` | Border size as a percentage of the photo's shorter side (default `8`). |
 | `-o FOLDER` | Save all framed photos in this folder instead of a `Framed - …` folder next to each photo. |
 | `--no-pause` | Don't wait for Enter at the end (useful in scripts). |
+| `--pause-on-error` | Close automatically when everything succeeds; wait for Enter only if something fails. |
+| `--install-context-menu` | Add **Add White Frame** and **Add Black Frame** to File Explorer (Windows) or Finder Quick Actions (macOS). |
+| `--uninstall-context-menu` | Remove those right-click menu options. |
 | `--version` | Show the version number. |
 
 Examples:

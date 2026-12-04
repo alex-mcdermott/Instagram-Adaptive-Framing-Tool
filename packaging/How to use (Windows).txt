@@ -1,32 +1,45 @@
 INSTAGRAM ADAPTIVE FRAMING TOOL - WINDOWS
 ==========================================
 
-This folder contains two apps:
+This folder contains:
 
-  Add White Frame.exe   - adds a white border
-  Add Black Frame.exe   - adds a black border
+  Add White Frame.exe          - adds a white border
+  Add Black Frame.exe          - adds a black border
+  Install Right-Click Menu.bat - adds both options when right-clicking photos
+  Remove Right-Click Menu.bat  - removes the right-click options
 
 
-EASIEST WAY: DRAG AND DROP
---------------------------
+OPTION 1: RIGHT-CLICK MENU (RECOMMENDED)
+----------------------------------------
+1. Move this folder somewhere permanent (such as Documents or Tools).
+2. Double-click "Install Right-Click Menu.bat".
+3. In File Explorer, right-click one or more photos:
+   - On Windows 11: click "Show more options" (or hold Shift while
+     right-clicking), then choose "Add White Frame" or "Add Black Frame".
+   - On Windows 10: choose "Add White Frame" or "Add Black Frame" directly.
+
+To remove the right-click options later, double-click
+"Remove Right-Click Menu.bat".
+
+
+OPTION 2: DRAG AND DROP
+-----------------------
 1. Select one or more photos (or a whole folder) in File Explorer.
 2. Drag them onto "Add White Frame.exe" or "Add Black Frame.exe".
 3. A window opens and shows the progress. Press Enter to close it when it
    is done.
 
+
+OPTION 3: GUIDED MODE
+---------------------
+1. Double-click "Add White Frame.exe" or "Add Black Frame.exe".
+2. Drag your photos (or a folder) from File Explorer into the window and
+   press Enter. (You can also type "menu" here to install the right-click
+   menu.)
+
 Your framed photos are saved in a new folder called "Framed - White" or
 "Framed - Black" next to the original photos. Your originals are never
 changed.
-
-
-GUIDED WAY
-----------
-1. Double-click "Add White Frame.exe" or "Add Black Frame.exe".
-2. Drag your photos (or a folder) from File Explorer into the window.
-3. Press Enter.
-4. When it is done, press Enter again to open the folder with your framed
-   photos. You can then drop in more photos, or type q and press Enter to
-   finish.
 
 
 FIRST TIME YOU OPEN IT

@@ -1,44 +1,53 @@
 INSTAGRAM ADAPTIVE FRAMING TOOL - MAC
 ======================================
 
-This folder contains two apps:
+This folder contains:
 
-  Add White Frame   - adds a white border
-  Add Black Frame   - adds a black border
+  Add White Frame                  - adds a white border
+  Add Black Frame                  - adds a black border
+  Install Right-Click Menu.command - adds Finder Quick Actions for both
+  Remove Right-Click Menu.command  - removes the Finder Quick Actions
 
 
 FIRST TIME ONLY: ALLOW THE APPS TO OPEN
 ---------------------------------------
+Move this folder somewhere permanent first (for example Applications or
+Documents).
+
 macOS blocks apps downloaded from the internet that aren't registered with
-Apple. To allow these apps:
+Apple. The quickest way to allow everything in this folder at once is in
+Terminal — type the following, add a space, drag this folder into the
+Terminal window, and press Return:
 
-1. Double-click "Add White Frame". A message says it can't be opened, or
-   that Apple could not verify it. Click "Done" (or "OK").
-2. Open System Settings > Privacy & Security.
-3. Scroll down to the Security section. Next to the message about
-   "Add White Frame", click "Open Anyway", then confirm with your password
-   or Touch ID.
-4. Do the same for "Add Black Frame" if you want to use it.
+    xattr -dr com.apple.quarantine 
 
-You only need to do this once per app.
-
-Comfortable with Terminal? You can allow both apps in one go instead. Type
-the following, add a space, drag this folder into the Terminal window, then
-press Enter:
-
-    xattr -dr com.apple.quarantine
+Or without Terminal:
+1. Double-click "Install Right-Click Menu.command" (or "Add White Frame").
+   When macOS says it can't be opened, click "Done" (or "OK").
+2. Open System Settings > Privacy & Security, scroll down to Security,
+   click "Open Anyway", and confirm with Touch ID or your password.
 
 
-USING IT
---------
+OPTION 1: RIGHT-CLICK IN FINDER (QUICK ACTIONS)
+-----------------------------------------------
+1. Double-click "Install Right-Click Menu.command" (or type "menu" inside
+   either app).
+2. In Finder, right-click (or Control-click) one or more photos, point to
+   "Quick Actions", and click "Add White Frame" or "Add Black Frame".
+
+To remove them later, double-click "Remove Right-Click Menu.command".
+(If you move this folder later, run "Install Right-Click Menu.command"
+again so the Quick Actions point to the new location.)
+
+
+OPTION 2: GUIDED MODE
+---------------------
 1. Double-click "Add White Frame" or "Add Black Frame". A Terminal window
    opens with instructions.
 2. Drag your photos (or a whole folder) from Finder into the Terminal
-   window.
-3. Press Enter.
-4. When it is done, press Enter again to open the folder with your framed
-   photos. You can then drop in more photos, or type q and press Enter to
-   finish.
+   window and press Return.
+3. Press Return again when finished to open the folder with your framed
+   photos, drop in more photos, or type q and press Return to quit.
 
 Your framed photos are saved in a new folder called "Framed - White" or
 "Framed - Black" next to the original photos. Your originals are never

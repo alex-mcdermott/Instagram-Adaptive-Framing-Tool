@@ -1,7 +1,7 @@
 name: Build and release
 
 # Builds ready-to-run apps for Windows and macOS (Apple Silicon).
-# Push a tag such as v1.0.0 to publish them on the Releases page,
+# Push a tag such as v1.1.0 to publish them on the Releases page,
 # or run this workflow manually from the Actions tab to just build them.
 
 on:
@@ -48,24 +48,58 @@ jobs:
               "frame_${lower}.py"
           done
 
-      - name: Package (Windows)
+      - name: Package & smoke-test (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
           $folder = "package/Instagram Adaptive Framing Tool"
           New-Item -ItemType Directory -Force $folder | Out-Null
           Copy-Item dist/*.exe $folder
+          Copy-Item "packaging/Install Right-Click Menu.bat" $folder
+          Copy-Item "packaging/Remove Right-Click Menu.bat" $folder
           Copy-Item "packaging/How to use (Windows).txt" $folder
+
+          # Verify context-menu install & uninstall with the built exe
+          & "$folder/Add White Frame.exe" --install-context-menu --no-pause
+          $wKey = "HKCU:\Software\Classes\SystemFileAssociations\image\shell\InstagramAdaptiveFrame1White\command"
+          $bKey = "HKCU:\Software\Classes\SystemFileAssociations\image\shell\InstagramAdaptiveFrame2Black\command"
+          if (-not (Test-Path $wKey) -or -not (Test-Path $bKey)) { throw "Registry keys missing!" }
+          & "$folder/Add White Frame.exe" --uninstall-context-menu --no-pause
+          if ((Test-Path $wKey) -or (Test-Path $bKey)) { throw "Registry keys not cleaned up!" }
+
           Compress-Archive -Path $folder -DestinationPath "${{ matrix.asset }}"
 
-      - name: Package (macOS)
+      - name: Package & smoke-test (macOS)
         if: runner.os == 'macOS'
         run: |
           folder="package/Instagram Adaptive Framing Tool"
           mkdir -p "$folder"
           cp dist/* "$folder/"
-          chmod +x "$folder/Add White Frame" "$folder/Add Black Frame"
+          cp "packaging/Install Right-Click Menu.command" "$folder/"
+          cp "packaging/Remove Right-Click Menu.command" "$folder/"
+          chmod +x "$folder/Add White Frame" "$folder/Add Black Frame" \
+                   "$folder/Install Right-Click Menu.command" \
+                   "$folder/Remove Right-Click Menu.command"
           cp "packaging/How to use (Mac).txt" "$folder/"
+
+          # Verify Quick Actions install, plist validity, Automator execution, and uninstall
+          "$folder/Add White Frame" --install-context-menu --no-pause
+          plutil -lint "$HOME/Library/Services/Add White Frame.workflow/Contents/Info.plist"
+          plutil -lint "$HOME/Library/Services/Add White Frame.workflow/Contents/document.wflow"
+          plutil -lint "$HOME/Library/Services/Add Black Frame.workflow/Contents/Info.plist"
+          plutil -lint "$HOME/Library/Services/Add Black Frame.workflow/Contents/document.wflow"
+
+          mkdir -p /tmp/qa_test
+          python -c "from PIL import Image; Image.new('RGB', (1000, 1500), (80, 120, 160)).save('/tmp/qa_test/sample.jpg')"
+          /usr/bin/automator -i /tmp/qa_test/sample.jpg "$HOME/Library/Services/Add White Frame.workflow"
+          /usr/bin/automator -i /tmp/qa_test/sample.jpg "$HOME/Library/Services/Add Black Frame.workflow"
+          test -f "/tmp/qa_test/Framed - White/sample_framed.jpg"
+          test -f "/tmp/qa_test/Framed - Black/sample_framed.jpg"
+
+          "$folder/Add White Frame" --uninstall-context-menu --no-pause
+          test ! -d "$HOME/Library/Services/Add White Frame.workflow"
+          test ! -d "$HOME/Library/Services/Add Black Frame.workflow"
+
           ditto -c -k --keepParent "$folder" "${{ matrix.asset }}"
 
       - uses: actions/upload-artifact@v7
@@ -98,7 +132,7 @@ jobs:
           | Windows 10 or 11 | **Instagram-Adaptive-Framing-Tool-Windows.zip** |
           | macOS (Apple Silicon — M1, M2, M3, M4…) | **Instagram-Adaptive-Framing-Tool-macOS.zip** |
 
-          Unzip the download and follow the included **How to use** file, or see the [README](https://github.com/${GITHUB_REPOSITORY}#readme) for step-by-step instructions.
+          Includes **Add White Frame**, **Add Black Frame**, and one-click **Right-Click Menu / Finder Quick Actions** installers. Unzip the download and follow the included **How to use** file, or see the [README](https://github.com/${GITHUB_REPOSITORY}#readme) for step-by-step instructions.
           EOF
           )
           notes="${notes//\$\{GITHUB_REPOSITORY\}/$GITHUB_REPOSITORY}"
