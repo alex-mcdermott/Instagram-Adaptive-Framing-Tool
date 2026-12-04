@@ -1200,6 +1200,12 @@ def main(default_colour: str | None = None) -> int:
                     pause("\nPress Enter to close...")
             elif not all_ok:
                 _show_dialog(APP_NAME, "\n".join(all_issues[:6]), error=True)
+            elif succeeded and sys.platform == "darwin":
+                noun = "photo" if succeeded == 1 else "photos"
+                _notify_macos(
+                    f"Add {colour.title()} Frame",
+                    f"Saved {succeeded} framed {noun} in '{OUTPUT_FOLDER_PREFIX}{colour.title()}'.",
+                )
         return 0 if succeeded == len(images) else 1
     except KeyboardInterrupt:
         print("\nCancelled.")

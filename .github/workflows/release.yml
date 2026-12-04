@@ -104,7 +104,8 @@ jobs:
           # 2. Verify macOS LaunchServices 'Open With' (AppleEvent OpenDocument — used by Capture One)
           mkdir -p /tmp/c1_openwith
           python -c "from PIL import Image; Image.new('RGB', (1200, 800), (40, 80, 120)).save('/tmp/c1_openwith/c1_export.jpg')"
-          open -W -a "$PWD/$folder/Add White Frame.app" /tmp/c1_openwith/c1_export.jpg
+          /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$PWD/$folder/Add White Frame.app"
+          perl -e 'alarm 30; exec @ARGV' open -W -a "$PWD/$folder/Add White Frame.app" /tmp/c1_openwith/c1_export.jpg
           test -f "/tmp/c1_openwith/Framed - White/c1_export_framed.jpg"
 
           # Use ditto so macOS .app symlinks and signatures stay intact inside the zip
