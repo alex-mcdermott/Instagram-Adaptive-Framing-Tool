@@ -3,63 +3,43 @@ INSTAGRAM ADAPTIVE FRAMING TOOL - WINDOWS
 
 This folder contains:
 
-  Add White Frame.exe          - adds a white border
-  Add Black Frame.exe          - adds a black border
+  Add White Frame.exe          - standalone Windows app (white border)
+  Add Black Frame.exe          - standalone Windows app (black border)
   Install Right-Click Menu.bat - adds both options when right-clicking photos
   Remove Right-Click Menu.bat  - removes the right-click options
 
 
-OPTION 1: RIGHT-CLICK MENU (RECOMMENDED)
-----------------------------------------
-1. Move this folder somewhere permanent (such as Documents or Tools).
-2. Double-click "Install Right-Click Menu.bat".
-3. In File Explorer, right-click one or more photos:
-   - On Windows 11: click "Show more options" (or hold Shift while
-     right-clicking), then choose "Add White Frame" or "Add Black Frame".
-   - On Windows 10: choose "Add White Frame" or "Add Black Frame" directly.
+WAYS TO USE IT
+--------------
+1. CAPTURE ONE ("OPEN WITH" / "EDIT WITH"):
+   - Export Recipe (recommended): in your Instagram JPEG/TIFF export recipe,
+     set "Open With" > "Browse..." and select "Add White Frame.exe" or
+     "Add Black Frame.exe". Framed copies are saved automatically in the
+     background without flashing console windows.
+   - Single photo: right-click a photo in Capture One and choose "Edit With"
+     (for RAW files) or "Open With" (for exported JPEGs/TIFFs).
 
-To remove the right-click options later, double-click
-"Remove Right-Click Menu.bat".
+2. RIGHT-CLICK MENU IN FILE EXPLORER:
+   - Move this folder somewhere permanent (such as Documents or Tools), then
+     double-click "Install Right-Click Menu.bat" (or click "Add to
+     Right-Click Menu" inside either app).
+   - Right-click one or more photos in File Explorer (on Windows 11, click
+     "Show more options" or Shift + right-click) and choose "Add White Frame"
+     or "Add Black Frame".
 
-
-OPTION 2: DRAG AND DROP
------------------------
-1. Select one or more photos (or a whole folder) in File Explorer.
-2. Drag them onto "Add White Frame.exe" or "Add Black Frame.exe".
-3. A window opens and shows the progress. Press Enter to close it when it
-   is done.
-
-
-OPTION 3: GUIDED MODE
----------------------
-1. Double-click "Add White Frame.exe" or "Add Black Frame.exe".
-2. Drag your photos (or a folder) from File Explorer into the window and
-   press Enter. (You can also type "menu" here to install the right-click
-   menu.)
-
-Your framed photos are saved in a new folder called "Framed - White" or
-"Framed - Black" next to the original photos. Your originals are never
-changed.
+3. DRAG & DROP OR APP WINDOW:
+   - Drag photos or folders onto "Add White Frame.exe" or
+     "Add Black Frame.exe", OR double-click either app to open its guided
+     window and pick photos/folders.
 
 
 FIRST TIME YOU OPEN IT
 ----------------------
-Windows may show a blue box saying "Windows protected your PC". This happens
-because the app is free and not registered with Microsoft. Click
-"More info", then "Run anyway". You only need to do this once per app.
+Windows may show "Windows protected your PC" because the app is free and not
+registered with Microsoft. Click "More info", then "Run anyway" once per app.
 
-
-WHAT IT DOES
-------------
-- Landscape, square and portrait photos up to 3:4 get an even border on
-  every side. The border is 8% of the photo's shorter side.
-- Photos taller than 3:4 keep that border at the top and bottom, and extra
-  width is added so the whole frame is 3:4. Instagram then shows the full
-  photo without cropping.
-- The framed photo keeps its colour profile and camera information, and its
-  file date is set to the date the photo was taken.
-
-Supported photo types: JPG, PNG, TIFF, WebP, HEIC and AVIF.
-HEIC and AVIF photos are saved as JPG.
+Your framed photos are saved in a new folder called "Framed - White" or
+"Framed - Black" next to the original photos. Your originals are never
+changed.
 
 More help: https://github.com/alex-mcdermott/Instagram-Adaptive-Framing-Tool

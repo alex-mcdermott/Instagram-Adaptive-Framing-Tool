@@ -28,11 +28,19 @@ import shutil
 import subprocess
 import sys
 import threading
+import time
 import uuid
 from datetime import datetime
 from pathlib import Path
 
-__version__ = "1.1.0"
+# Windowed builds on Windows set sys.stdout / sys.stderr to None; redirect to
+# devnull so print() and argparse (--help / --version) never fail.
+if sys.stdout is None:
+    sys.stdout = open(os.devnull, "w", encoding="utf-8")
+if sys.stderr is None:
+    sys.stderr = open(os.devnull, "w", encoding="utf-8")
+
+__version__ = "1.2.0"
 
 APP_NAME = "Instagram Adaptive Framing Tool"
 DEFAULT_BORDER_PERCENT = 8.0
@@ -60,6 +68,18 @@ OUTPUT_FORMATS = {
 
 OUTPUT_SUFFIX = "_framed"
 OUTPUT_FOLDER_PREFIX = "Framed - "
+
+RAW_EXTENSIONS = {
+    ".cr2", ".cr3", ".nef", ".nrw", ".arw", ".srf", ".raf",
+    ".dng", ".orf", ".rw2", ".pef", ".iiq", ".3fr",
+}
+
+
+def _has_tty() -> bool:
+    try:
+        return bool(sys.stdin and sys.stdin.isatty() and sys.stdout and sys.stdout.isatty())
+    except Exception:
+        return False
 
 
 # --------------------------------------------------------------------------- #
@@ -222,12 +242,21 @@ def frame_image(source: Path, colour: str, border_percent: float,
     destination = output_path_for(source, colour, output_dir)
     destination.parent.mkdir(parents=True, exist_ok=True)
 
-    with Image.open(source) as original:
-        original.load()
-        icc_profile = original.info.get("icc_profile")
-        dpi = original.info.get("dpi")
-        # Apply the camera's rotation flag so portraits are treated as portraits.
-        photo = ImageOps.exif_transpose(original)
+    # Retry briefly in case an external editor (e.g. Capture One Export Recipe)
+    # is still releasing its file handle right as "Open With" fires.
+    for attempt in range(4):
+        try:
+            with Image.open(source) as original:
+                original.load()
+                icc_profile = original.info.get("icc_profile")
+                dpi = original.info.get("dpi")
+                # Apply the camera's rotation flag so portraits are treated as portraits.
+                photo = ImageOps.exif_transpose(original)
+            break
+        except (PermissionError, OSError):
+            if attempt == 3:
+                raise
+            time.sleep(0.15)
 
     exif = photo.getexif()
     taken = exif_date_taken(exif)
@@ -322,8 +351,14 @@ def collect_images(paths: list[str]) -> tuple[list[Path], list[str]]:
                 problems.append(f"No supported photos found in folder: {path}")
             images.extend(found)
         elif path.is_file():
-            if path.suffix.lower() in extensions:
+            ext = path.suffix.lower()
+            if ext in extensions:
                 images.append(path)
+            elif ext in RAW_EXTENSIONS:
+                problems.append(
+                    f"Skipped RAW file ({path.name}): export as JPEG or TIFF first "
+                    "(in Capture One, use an Export Recipe's 'Open With' or right-click > 'Edit With')."
+                )
             else:
                 problems.append(f"Skipped (unsupported file type): {path.name}")
         else:
@@ -344,11 +379,12 @@ def collect_images(paths: list[str]) -> tuple[list[Path], list[str]]:
 # --------------------------------------------------------------------------- #
 
 def run_batch(images: list[Path], colour: str, border_percent: float,
-              output_dir: Path | None) -> tuple[int, set[Path]]:
+              output_dir: Path | None) -> tuple[int, set[Path], list[str]]:
     total = len(images)
     done = 0
     succeeded = 0
     output_folders: set[Path] = set()
+    errors: list[str] = []
     lock = threading.Lock()
 
     print(f"\nFraming {total} photo{'s' if total != 1 else ''} with a {colour} border...\n")
@@ -366,7 +402,9 @@ def run_batch(images: list[Path], colour: str, border_percent: float,
                 try:
                     destination, (w, h), (fw, fh), notes = future.result()
                 except Exception as error:  # report and keep going
-                    print(f"{prefix} FAILED  {image.name}: {error}")
+                    msg = f"{image.name}: {error}"
+                    errors.append(msg)
+                    print(f"{prefix} FAILED  {msg}")
                     continue
                 succeeded += 1
                 output_folders.add(destination.parent)
@@ -376,7 +414,7 @@ def run_batch(images: list[Path], colour: str, border_percent: float,
     print(f"\nFinished: {succeeded} of {total} photo{'s' if total != 1 else ''} framed.")
     for folder in sorted(output_folders):
         print(f"Saved to: {folder}")
-    return succeeded, output_folders
+    return succeeded, output_folders, errors
 
 
 def open_folder(folder: Path) -> None:
@@ -413,9 +451,24 @@ def _resolve_colour_command(colour: str) -> tuple[list[str], Path | None]:
     """Return (argv_prefix, icon_path) to invoke the White or Black framer."""
     if getattr(sys, "frozen", False):
         current_exe = Path(sys.executable).resolve()
+        app_title = f"Add {colour.title()} Frame"
+
+        # Inside a macOS .app bundle: <parent>/<App>.app/Contents/MacOS/<App>
+        if (
+            sys.platform == "darwin"
+            and len(current_exe.parents) >= 4
+            and current_exe.parent.name == "MacOS"
+            and current_exe.parents[1].name == "Contents"
+            and current_exe.parents[2].suffix == ".app"
+        ):
+            apps_dir = current_exe.parents[3]
+            sibling_app_bin = apps_dir / f"{app_title}.app" / "Contents" / "MacOS" / app_title
+            if sibling_app_bin.exists():
+                return [str(sibling_app_bin), "-c", colour], None
+
         app_dir = current_exe.parent
         suffix = ".exe" if sys.platform == "win32" else ""
-        sibling = app_dir / f"Add {colour.title()} Frame{suffix}"
+        sibling = app_dir / f"{app_title}{suffix}"
         if sibling.exists():
             return [str(sibling), "-c", colour], sibling
         return [str(current_exe), "-c", colour], current_exe
@@ -585,11 +638,26 @@ def install_macos_context_menu(services_dir: Path | None = None) -> list[Path]:
     target_dir.mkdir(parents=True, exist_ok=True)
 
     if getattr(sys, "frozen", False):
-        app_dir = Path(sys.executable).resolve().parent
-        subprocess.run(
-            ["xattr", "-dr", "com.apple.quarantine", str(app_dir)],
-            check=False, capture_output=True,
-        )
+        current_exe = Path(sys.executable).resolve()
+        if (
+            len(current_exe.parents) >= 4
+            and current_exe.parent.name == "MacOS"
+            and current_exe.parents[2].suffix == ".app"
+        ):
+            apps_dir = current_exe.parents[3]
+            targets = [
+                apps_dir / "Add White Frame.app",
+                apps_dir / "Add Black Frame.app",
+                current_exe.parents[2],
+            ]
+        else:
+            targets = [current_exe.parent]
+        for target in targets:
+            if target.exists():
+                subprocess.run(
+                    ["xattr", "-dr", "com.apple.quarantine", str(target)],
+                    check=False, capture_output=True,
+                )
 
     created: list[Path] = []
     for _, label, colour in CONTEXT_MENU_ITEMS:
@@ -747,10 +815,283 @@ def guided_mode(colour: str | None, border_percent: float, output_dir: Path | No
                   + ", ".join(sorted(e.lstrip('.').upper() for e in supported_extensions())))
             continue
 
-        succeeded, folders = run_batch(images, colour, border_percent, output_dir)
+        succeeded, folders, _ = run_batch(images, colour, border_percent, output_dir)
         if succeeded and folders and ask_yes_no("\nOpen the folder with your framed photos?"):
             for folder in sorted(folders):
                 open_folder(folder)
+
+
+# --------------------------------------------------------------------------- #
+# Native GUI & macOS Open With / AppleEvent handler
+# --------------------------------------------------------------------------- #
+
+def _notify_macos(title: str, message: str) -> None:
+    if sys.platform != "darwin":
+        return
+    safe_title = title.replace("\\", "\\\\").replace('"', '\\"')
+    safe_msg = message.replace("\\", "\\\\").replace('"', '\\"')
+    subprocess.run(
+        ["osascript", "-e", f'display notification "{safe_msg}" with title "{safe_title}"'],
+        check=False, capture_output=True,
+    )
+
+
+def _show_dialog(title: str, message: str, error: bool = False) -> None:
+    if sys.platform == "win32":
+        import ctypes
+
+        flags = 0x10 if error else 0x40  # MB_ICONERROR / MB_ICONINFORMATION
+        ctypes.windll.user32.MessageBoxW(0, message, title, flags)
+        return
+    if sys.platform == "darwin":
+        safe_title = title.replace("\\", "\\\\").replace('"', '\\"')
+        safe_msg = message.replace("\\", "\\\\").replace('"', '\\"')
+        kind = "warning" if error else "informational"
+        subprocess.run(
+            ["osascript", "-e", f'display alert "{safe_title}" message "{safe_msg}" as {kind}'],
+            check=False, capture_output=True,
+        )
+        return
+    try:
+        import tkinter as tk
+        from tkinter import messagebox
+
+        r = tk.Tk()
+        r.withdraw()
+        (messagebox.showerror if error else messagebox.showinfo)(title, message)
+        r.destroy()
+    except Exception:
+        pass
+
+
+def run_gui_or_appleevent_mode(default_colour: str | None, border_percent: float,
+                               output_dir: Path | None) -> int:
+    """Handle macOS 'Open With' AppleEvents headlessly, or show a guided window."""
+    try:
+        import tkinter as tk
+        from tkinter import filedialog, messagebox, ttk
+    except Exception:
+        guided_mode(default_colour, border_percent, output_dir)
+        return 0
+
+    root = tk.Tk()
+    root.withdraw()
+
+    chosen_colour = tk.StringVar(value=default_colour or "white")
+    status_var = tk.StringVar(value="Ready. Choose photos or a folder to frame.")
+
+    state = {
+        "gui_shown": False,
+        "headless_open": False,
+        "active_jobs": 0,
+        "total_framed": 0,
+        "total_seen": 0,
+        "errors": [],
+        "folders": set(),
+        "settle_after_id": None,
+    }
+    state_lock = threading.Lock()
+
+    def schedule_headless_finish() -> None:
+        if state["settle_after_id"] is not None:
+            root.after_cancel(state["settle_after_id"])
+        state["settle_after_id"] = root.after(450, finish_headless_if_idle)
+
+    def finish_headless_if_idle() -> None:
+        with state_lock:
+            if state["active_jobs"] > 0:
+                schedule_headless_finish()
+                return
+            framed = state["total_framed"]
+            errors = list(state["errors"])
+            colour = chosen_colour.get()
+        app_label = f"Add {colour.title()} Frame"
+        if errors:
+            summary = "\n".join(errors[:6])
+            _show_dialog(f"{app_label}", summary, error=True)
+        elif framed:
+            noun = "photo" if framed == 1 else "photos"
+            _notify_macos(
+                app_label,
+                f"Saved {framed} framed {noun} in '{OUTPUT_FOLDER_PREFIX}{colour.title()}'.",
+            )
+        root.quit()
+
+    def process_paths_async(raw_paths: list[str], interactive: bool) -> None:
+        colour = chosen_colour.get()
+        with state_lock:
+            state["active_jobs"] += 1
+        if interactive:
+            status_var.set(f"Framing with {colour} border…")
+
+        def worker() -> None:
+            images, problems = collect_images(raw_paths)
+            succeeded = 0
+            folders: set[Path] = set()
+            batch_errors: list[str] = list(problems)
+            if images:
+                succeeded, folders, errs = run_batch(images, colour, border_percent, output_dir)
+                batch_errors.extend(errs)
+            elif not batch_errors:
+                batch_errors.append("No supported photos found.")
+
+            def on_done() -> None:
+                with state_lock:
+                    state["active_jobs"] -= 1
+                    state["total_framed"] += succeeded
+                    state["total_seen"] += len(images)
+                    state["errors"].extend(batch_errors)
+                    state["folders"].update(folders)
+                if interactive:
+                    if succeeded:
+                        noun = "photo" if succeeded == 1 else "photos"
+                        status_var.set(f"Done — framed {succeeded} {noun}!")
+                        msg = f"Framed {succeeded} {noun} with a {colour} border."
+                        if batch_errors:
+                            msg += "\n\nNotes:\n" + "\n".join(batch_errors[:5])
+                        if folders and messagebox.askyesno(
+                            APP_NAME, f"{msg}\n\nOpen the folder with your framed photos?"
+                        ):
+                            for folder in sorted(folders):
+                                open_folder(folder)
+                    else:
+                        status_var.set("No photos were framed.")
+                        messagebox.showwarning(APP_NAME, "\n".join(batch_errors[:6]))
+                else:
+                    schedule_headless_finish()
+
+            root.after(0, on_done)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def on_mac_open_documents(*doc_paths: str) -> None:
+        if not doc_paths:
+            return
+        if not state["gui_shown"]:
+            state["headless_open"] = True
+        process_paths_async(list(doc_paths), interactive=state["gui_shown"])
+
+    if sys.platform == "darwin":
+        try:
+            root.createcommand("::tk::mac::OpenDocument", on_mac_open_documents)
+        except Exception:
+            pass
+
+    def build_and_show_gui() -> None:
+        if state["headless_open"]:
+            return
+        state["gui_shown"] = True
+
+        # Switch from background accessory to regular foreground window on macOS
+        if sys.platform == "darwin":
+            try:
+                subprocess.run(
+                    ["osascript", "-e",
+                     f'tell application "System Events" to set frontmost of '
+                     f'(first process whose unix id is {os.getpid()}) to true'],
+                    check=False, capture_output=True,
+                )
+            except Exception:
+                pass
+
+        colour_title = (default_colour or "white").title()
+        win_title = f"Add {colour_title} Frame" if default_colour else APP_NAME
+        root.title(win_title)
+        root.resizable(False, False)
+
+        pad = ttk.Frame(root, padding=20)
+        pad.grid(row=0, column=0, sticky="nsew")
+
+        ttk.Label(pad, text=APP_NAME, font=("", 14, "bold")).grid(
+            row=0, column=0, columnspan=2, sticky="w"
+        )
+        intro = (
+            f"Adds an even {border_percent:g}% border around photos up to 3:4 portrait.\n"
+            "Photos taller than 3:4 get extra width so Instagram never crops them."
+        )
+        ttk.Label(pad, text=intro, justify="left").grid(
+            row=1, column=0, columnspan=2, sticky="w", pady=(6, 14)
+        )
+
+        colour_row = ttk.Frame(pad)
+        colour_row.grid(row=2, column=0, columnspan=2, sticky="w", pady=(0, 14))
+        ttk.Label(colour_row, text="Border colour:").pack(side="left", padx=(0, 10))
+        ttk.Radiobutton(colour_row, text="White", value="white", variable=chosen_colour).pack(
+            side="left", padx=(0, 10)
+        )
+        ttk.Radiobutton(colour_row, text="Black", value="black", variable=chosen_colour).pack(
+            side="left"
+        )
+
+        def pick_photos() -> None:
+            exts = " ".join(f"*{ext}" for ext in sorted(supported_extensions()))
+            selected = filedialog.askopenfilenames(
+                title="Choose photos to frame",
+                filetypes=[("Photos", exts), ("All files", "*.*")],
+            )
+            if selected:
+                process_paths_async(list(selected), interactive=True)
+
+        def pick_folder() -> None:
+            folder = filedialog.askdirectory(title="Choose a folder of photos to frame")
+            if folder:
+                process_paths_async([folder], interactive=True)
+
+        btn_row = ttk.Frame(pad)
+        btn_row.grid(row=3, column=0, columnspan=2, sticky="ew", pady=(0, 12))
+        btn_row.columnconfigure((0, 1), weight=1)
+        ttk.Button(btn_row, text="Choose Photos…", command=pick_photos).grid(
+            row=0, column=0, sticky="ew", padx=(0, 6), ipady=4
+        )
+        ttk.Button(btn_row, text="Choose Folder…", command=pick_folder).grid(
+            row=0, column=1, sticky="ew", padx=(6, 0), ipady=4
+        )
+
+        if sys.platform in ("win32", "darwin"):
+            menu_row = ttk.Frame(pad)
+            menu_row.grid(row=4, column=0, columnspan=2, sticky="ew", pady=(0, 12))
+            menu_row.columnconfigure((0, 1), weight=1)
+
+            def do_install_menu() -> None:
+                install_context_menu()
+                where = (
+                    "Finder Quick Actions (right-click a photo > Quick Actions)"
+                    if sys.platform == "darwin"
+                    else "File Explorer right-click menu (on Windows 11, click 'Show more options')"
+                )
+                messagebox.showinfo(
+                    APP_NAME,
+                    f"Added 'Add White Frame' and 'Add Black Frame' to {where}.",
+                )
+
+            def do_remove_menu() -> None:
+                uninstall_context_menu()
+                messagebox.showinfo(
+                    APP_NAME,
+                    "Removed 'Add White Frame' and 'Add Black Frame' from the right-click menu.",
+                )
+
+            ttk.Button(menu_row, text="Add to Right-Click Menu", command=do_install_menu).grid(
+                row=0, column=0, sticky="ew", padx=(0, 6)
+            )
+            ttk.Button(menu_row, text="Remove Right-Click Menu", command=do_remove_menu).grid(
+                row=0, column=1, sticky="ew", padx=(6, 0)
+            )
+
+        ttk.Separator(pad, orient="horizontal").grid(
+            row=5, column=0, columnspan=2, sticky="ew", pady=(2, 8)
+        )
+        ttk.Label(pad, textvariable=status_var).grid(row=6, column=0, columnspan=2, sticky="w")
+
+        root.update_idletasks()
+        root.deiconify()
+        root.lift()
+
+    delay_ms = 250 if sys.platform == "darwin" else 0
+    root.after(delay_ms, build_and_show_gui)
+    root.mainloop()
+    root.destroy()
+    return 1 if state["errors"] and not state["total_framed"] else 0
 
 
 # --------------------------------------------------------------------------- #
@@ -772,9 +1113,9 @@ def build_parser(default_colour: str | None) -> argparse.ArgumentParser:
                         help="folder to save framed photos in (default: a 'Framed - "
                              "<Colour>' folder next to each photo)")
     parser.add_argument("--no-pause", action="store_true",
-                        help="don't wait for Enter before closing (for scripts)")
+                        help="don't wait for Enter or show dialogs")
     parser.add_argument("--pause-on-error", action="store_true",
-                        help="close automatically on success, wait for Enter only on error")
+                        help="close automatically on success, report only on error")
     menu_group = parser.add_mutually_exclusive_group()
     menu_group.add_argument("--install-context-menu", action="store_true",
                             help="add 'Add White Frame' and 'Add Black Frame' to the OS right-click menu")
@@ -785,31 +1126,55 @@ def build_parser(default_colour: str | None) -> argparse.ArgumentParser:
 
 
 def main(default_colour: str | None = None) -> int:
-    args = build_parser(default_colour).parse_args()
+    # Filter macOS LaunchServices process serial number (-psn_...) if passed.
+    raw_argv = [arg for arg in sys.argv[1:] if not arg.startswith("-psn_")]
+    args = build_parser(default_colour).parse_args(raw_argv)
     if args.border < 0:
         print("The border percentage can't be negative.")
         return 2
 
+    tty = _has_tty()
+
     try:
         if args.install_context_menu:
             ok = install_context_menu()
-            if not args.no_pause and (not args.pause_on_error or not ok):
-                pause("\nPress Enter to close...")
+            if not args.no_pause:
+                if tty:
+                    if not args.pause_on_error or not ok:
+                        pause("\nPress Enter to close...")
+                else:
+                    msg = (
+                        "Added 'Add White Frame' and 'Add Black Frame' to your right-click menu!\n\n"
+                        + ("In Finder, right-click photos > Quick Actions."
+                           if sys.platform == "darwin"
+                           else "In File Explorer, right-click photos (on Windows 11, click 'Show more options').")
+                    )
+                    _show_dialog(APP_NAME, msg if ok else "Right-click setup is not supported here.", error=not ok)
             return 0 if ok else 1
 
         if args.uninstall_context_menu:
             ok = uninstall_context_menu()
-            if not args.no_pause and (not args.pause_on_error or not ok):
-                pause("\nPress Enter to close...")
+            if not args.no_pause:
+                if tty:
+                    if not args.pause_on_error or not ok:
+                        pause("\nPress Enter to close...")
+                else:
+                    _show_dialog(
+                        APP_NAME,
+                        "Removed 'Add White Frame' and 'Add Black Frame' from your right-click menu.",
+                        error=not ok,
+                    )
             return 0 if ok else 1
 
         if not args.paths:
-            guided_mode(args.colour, args.border, args.output)
-            return 0
+            if tty:
+                guided_mode(args.colour, args.border, args.output)
+                return 0
+            return run_gui_or_appleevent_mode(args.colour, args.border, args.output)
 
         colour = args.colour
         if colour is None:
-            colour = "white" if (args.no_pause or args.pause_on_error) else ask_colour()
+            colour = ask_colour() if (tty and not args.no_pause and not args.pause_on_error) else "white"
             if colour is None:
                 return 1
 
@@ -817,15 +1182,24 @@ def main(default_colour: str | None = None) -> int:
         for problem in problems:
             print(problem)
         if not images:
+            msg = "\n".join(problems) if problems else "No supported photos to frame."
             print("No supported photos to frame.")
             if not args.no_pause:
-                pause()
+                if tty:
+                    pause()
+                else:
+                    _show_dialog(APP_NAME, msg, error=True)
             return 1
 
-        succeeded, _ = run_batch(images, colour, args.border, args.output)
-        all_ok = succeeded == len(images) and not problems
-        if not args.no_pause and (not args.pause_on_error or not all_ok):
-            pause("\nPress Enter to close...")
+        succeeded, _, batch_errors = run_batch(images, colour, args.border, args.output)
+        all_issues = problems + batch_errors
+        all_ok = succeeded == len(images) and not all_issues
+        if not args.no_pause:
+            if tty:
+                if not args.pause_on_error or not all_ok:
+                    pause("\nPress Enter to close...")
+            elif not all_ok:
+                _show_dialog(APP_NAME, "\n".join(all_issues[:6]), error=True)
         return 0 if succeeded == len(images) else 1
     except KeyboardInterrupt:
         print("\nCancelled.")

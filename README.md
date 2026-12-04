@@ -12,6 +12,7 @@ Add a clean, even **white or black border** to your photos so that **any shape o
 
 - [How it works](#how-it-works)
 - [Download](#download)
+- [Using with Capture One](#using-with-capture-one)
 - [Using it on Windows](#using-it-on-windows)
 - [Using it on a Mac](#using-it-on-a-mac)
 - [Where your framed photos go](#where-your-framed-photos-go)
@@ -59,6 +60,20 @@ You don't need to install anything else. Everything the app needs is included.
 
 ---
 
+## Using with Capture One
+
+Both **Add White Frame** and **Add Black Frame** are native standalone executables (**`.app`** bundles on macOS, **`.exe`** apps on Windows) that run quietly in the background without flashing terminal windows or stealing focus from Capture One:
+
+1. **Export Recipe (recommended for batches):**
+   - In Capture One's **Exporter**, select or create your Instagram JPEG/TIFF export recipe.
+   - Under the **File** tab, set **Open With** to **`Add White Frame.app`** / **`Add Black Frame.app`** (macOS) or click **Browse…** and pick **`Add White Frame.exe`** / **`Add Black Frame.exe`** (Windows).
+   - Every exported photo automatically gets a framed version saved inside **`Framed - White`** or **`Framed - Black`** right in your export folder.
+2. **Single photo from the browser:**
+   - For **RAW** files: right-click the photo → **Edit With** → pick **Add White Frame** or **Add Black Frame** (so Capture One renders a JPEG/TIFF first).
+   - For already-exported **JPEGs / TIFFs**: right-click → **Open With** → pick **Add White Frame** or **Add Black Frame**.
+
+---
+
 ## Using it on Windows
 
 ### 1. Unzip the download
@@ -79,7 +94,7 @@ You can use whichever method you prefer:
 
 **Option A: Right-click menu (easiest once set up)**
 
-1. Double-click **Install Right-Click Menu.bat** (or type `menu` inside either app).
+1. Double-click **Install Right-Click Menu.bat** (or open either app and click **Add to Right-Click Menu**).
 2. In File Explorer, select one or more photos and right-click them:
    - **Windows 11:** click **Show more options** (or hold **Shift** while right-clicking), then click **Add White Frame** or **Add Black Frame**.
    - **Windows 10:** click **Add White Frame** or **Add Black Frame** directly.
@@ -88,18 +103,14 @@ You can use whichever method you prefer:
 **Option B: Drag and drop**
 
 1. In File Explorer, select one or more photos, or a whole folder of photos.
-2. Drag them onto **Add White Frame.exe** or **Add Black Frame.exe** and let go.
-3. A window opens and shows each photo as it's framed. When it says **Finished**, press **Enter** to close it.
+2. Drag them onto **Add White Frame.exe** or **Add Black Frame.exe** and let go. Your framed copies are saved straight into `Framed - White` or `Framed - Black`.
 
-**Option C: Guided mode**
+**Option C: App window**
 
-1. Double-click **Add White Frame.exe** or **Add Black Frame.exe**. A window opens with instructions.
-2. Drag your photos (or a folder) from File Explorer **into that window** and let go. Their file paths will appear.
-3. Press **Enter**.
-4. When it's finished, press **Enter** again to open the folder with your framed photos.
-5. Drop in more photos to keep going, or type **q** and press **Enter** to finish.
+1. Double-click **Add White Frame.exe** or **Add Black Frame.exe** to open the app window.
+2. Click **Choose Photos…** or **Choose Folder…**, and open the output folder with one click when finished.
 
-> **Tip:** To make dragging easier, right-click an app and choose **Send to > Desktop (create shortcut)**. You can drop photos onto the shortcut too.
+> **Tip:** Right-click an app and choose **Send to > Desktop (create shortcut)** to keep a drop target on your Desktop.
 
 ---
 
@@ -109,15 +120,15 @@ You can use whichever method you prefer:
 
 1. Open your **Downloads** folder in Finder.
 2. Double-click **Instagram-Adaptive-Framing-Tool-macOS.zip**. A folder called **Instagram Adaptive Framing Tool** appears.
-3. Move that folder somewhere permanent, such as **Applications** or **Documents**.
+3. Move that folder (or drag **Add White Frame.app** and **Add Black Frame.app**) into **Applications** or **Documents**.
 
-Inside you'll find **Add White Frame**, **Add Black Frame**, and **Install Right-Click Menu.command**.
+Inside you'll find **Add White Frame.app**, **Add Black Frame.app**, and **Install Right-Click Menu.command**.
 
 ### 2. The first time: allow the apps to open
 
 macOS blocks apps downloaded from the internet that aren't registered with Apple, so you need to allow them once:
 
-1. Double-click **Install Right-Click Menu.command** (or **Add White Frame**). macOS says it can't be opened, or that Apple could not verify it. Click **Done** (or **OK**).
+1. Double-click **Add White Frame.app** (or **Install Right-Click Menu.command**). macOS says it can't be opened, or that Apple could not verify it. Click **Done** (or **OK**).
 2. Open **System Settings** and click **Privacy & Security** in the sidebar.
 3. Scroll down to the **Security** section. Next to the message about what you clicked, click **Open Anyway**, then confirm with your password or Touch ID.
 
@@ -136,20 +147,17 @@ xattr -dr com.apple.quarantine
 
 **Option A: Right-click in Finder (Quick Actions)**
 
-1. Double-click **Install Right-Click Menu.command** (or open either app and type `menu` + **Return**). This unblocks both apps and adds **Add White Frame** and **Add Black Frame** to Finder's Quick Actions.
-2. In Finder, select one or more photos, **right-click** (or Control-click) them, point to **Quick Actions**, and choose **Add White Frame** or **Add Black Frame**.
+1. Open **Add White Frame.app** and click **Add to Right-Click Menu** (or double-click **Install Right-Click Menu.command**). This unblocks both apps and adds **Add White Frame** and **Add Black Frame** to Finder's Quick Actions.
+2. In Finder, select one or more photos, **right-click** (or Control-click) them, point to **Quick Actions**, and choose **Add White Frame** or **Add Black Frame** (or use **Open With**).
 3. macOS shows a notification as soon as your framed photos are saved next to the originals.
-4. To remove the Quick Actions later, double-click **Remove Right-Click Menu.command**. *(If you move the app folder later, run **Install Right-Click Menu.command** again.)*
+4. To remove the Quick Actions later, click **Remove Right-Click Menu** inside the app or double-click **Remove Right-Click Menu.command**.
 
-**Option B: Guided mode**
+**Option B: Drag and drop or App window**
 
-1. Double-click **Add White Frame** or **Add Black Frame**. A **Terminal** window opens with instructions. (It can take a few seconds to start the first time.)
-2. Drag your photos (or a whole folder) from Finder **into the Terminal window** and let go. Their file paths will appear.
-3. Press **Return**.
-4. When it's finished, press **Return** again to open the folder with your framed photos in Finder.
-5. Drop in more photos to keep going, or type **q** and press **Return** to finish. You can then close the Terminal window.
+1. Drag one or more photos (or a folder) onto **Add White Frame.app** or **Add Black Frame.app** in Finder or the Dock, **or**
+2. Double-click **Add White Frame.app** or **Add Black Frame.app** to open its window and click **Choose Photos…** or **Choose Folder…**.
 
-> **Using the Photos app?** First drag the photos out of Photos into a folder in Finder (or use **File > Export**), then drag them into the Terminal window.
+> **Using the Photos app?** First drag the photos out of Photos into a folder in Finder (or use **File > Export**), then frame them.
 
 ---
 
@@ -317,7 +325,7 @@ To build locally:
 
 ```bash
 python -m pip install -r requirements.txt pyinstaller
-pyinstaller --onefile --console --name "Add White Frame" --collect-all pillow_heif frame_white.py
+python packaging/build_apps.py
 ```
 
 ### Note on Git
