@@ -40,7 +40,7 @@ if sys.stdout is None:
 if sys.stderr is None:
     sys.stderr = open(os.devnull, "w", encoding="utf-8")
 
-__version__ = "1.2.0"
+__version__ = "1.2.1"
 
 APP_NAME = "Instagram Adaptive Framing Tool"
 DEFAULT_BORDER_PERCENT = 8.0
