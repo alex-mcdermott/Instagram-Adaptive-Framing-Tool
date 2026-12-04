@@ -25,8 +25,9 @@ def _exif(orientation: int | None = None) -> Image.Exif:
     return exif
 
 
-def _icc() -> bytes:
-    return ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes()
+# Built once: LittleCMS stamps the creation time (to the second) into each new
+# profile, so two calls a second apart give different bytes.
+ICC = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes()
 
 
 @pytest.mark.parametrize(
@@ -78,13 +79,13 @@ def test_tiff_keeps_icc_exif_and_date(tmp_path, mode, bits_note):
     src = tmp_path / "c1_export.tif"
     colour = (120, 90, 60) if mode == "RGB" else 30000
     # As bytes: Pillow drops the Exif sub-IFD when given an Exif object for TIFF.
-    Image.new(mode, (1200, 800), colour).save(src, icc_profile=_icc(), exif=_exif().tobytes())
+    Image.new(mode, (1200, 800), colour).save(src, icc_profile=ICC, exif=_exif().tobytes())
 
     dest, _, frame, notes = af.frame_image(src, "black", 8, None)
 
     assert frame == (1328, 928)
     with Image.open(dest) as out:
-        assert out.info.get("icc_profile") == _icc()
+        assert out.info.get("icc_profile") == ICC
         exif = out.getexif()
         assert exif.get(271) == "TestMake"
         assert exif.get_ifd(0x8769).get(36867) == DATE
@@ -97,7 +98,7 @@ def test_tiff_keeps_icc_exif_and_date(tmp_path, mode, bits_note):
 def test_jpeg_rotation_applied_and_flag_removed(tmp_path):
     src = tmp_path / "sideways.jpg"
     # Stored landscape, flagged "rotate 90 CW": displays as a 2:3 portrait.
-    Image.new("RGB", (3000, 2000), (90, 90, 90)).save(src, exif=_exif(orientation=6), icc_profile=_icc())
+    Image.new("RGB", (3000, 2000), (90, 90, 90)).save(src, exif=_exif(orientation=6), icc_profile=ICC)
 
     dest, photo_size, frame, _ = af.frame_image(src, "white", 8, None)
 
@@ -107,7 +108,7 @@ def test_jpeg_rotation_applied_and_flag_removed(tmp_path):
         exif = out.getexif()
         assert 0x0112 not in exif
         assert exif.get_ifd(0x8769).get(36867) == DATE
-        assert out.info.get("icc_profile") == _icc()
+        assert out.info.get("icc_profile") == ICC
 
 
 def test_raw_files_are_reported(tmp_path):

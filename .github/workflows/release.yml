@@ -108,16 +108,20 @@ jobs:
           mkdir -p /tmp/c1_openwith
           python -c "from PIL import Image; Image.new('RGB', (1200, 800), (40, 80, 120)).save('/tmp/c1_openwith/c1_export.jpg')"
           /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$PWD/$folder/Add White Frame.app"
-          perl -e 'alarm 30; exec @ARGV' open -W -a "$PWD/$folder/Add White Frame.app" /tmp/c1_openwith/c1_export.jpg
-          test -f "/tmp/c1_openwith/Framed - White/c1_export_framed.jpg"
+          # The app stays running as a background helper after Open With, so
+          # don't use 'open -W' (it would wait for it to quit).
+          wait_for() { for _ in $(seq 1 60); do [ -f "$1" ] && return 0; sleep 0.5; done; echo "missing: $1"; return 1; }
+          open -a "$PWD/$folder/Add White Frame.app" /tmp/c1_openwith/c1_export.jpg
+          wait_for "/tmp/c1_openwith/Framed - White/c1_export_framed.jpg"
 
-          # 3. Capture One export recipes send one Open With event per file, often
-          #    while the previous launch is still finishing. None may be dropped.
-          for i in 1 2 3 4 5 6; do cp /tmp/c1_openwith/c1_export.jpg "/tmp/c1_openwith/burst_$i.jpg"; done
+          # 3. Capture One export recipes send one Open With event per file.
+          #    None may be dropped, whatever the gap between files.
+          for i in 1 2 3 4 5 6 7 8 9; do cp /tmp/c1_openwith/c1_export.jpg "/tmp/c1_openwith/burst_$i.jpg"; done
           for i in 1 2 3 4 5 6; do open -a "$PWD/$folder/Add White Frame.app" "/tmp/c1_openwith/burst_$i.jpg"; sleep 0.4; done
-          for _ in $(seq 1 30); do pgrep -f 'MacOS/Add White Frame' >/dev/null || break; sleep 1; done
-          for i in 1 2 3 4 5 6; do test -f "/tmp/c1_openwith/Framed - White/burst_${i}_framed.jpg"; done
-          ! pgrep -f 'MacOS/Add White Frame'
+          for i in 7 8 9; do sleep 4.5; open -a "$PWD/$folder/Add White Frame.app" "/tmp/c1_openwith/burst_$i.jpg"; done
+          for i in 1 2 3 4 5 6 7 8 9; do wait_for "/tmp/c1_openwith/Framed - White/burst_${i}_framed.jpg"; done
+          test "$(pgrep -f 'MacOS/Add White Frame' | wc -l | tr -d ' ')" -eq 1   # exactly one background helper
+          pkill -f 'MacOS/Add White Frame'
 
           # Use ditto so macOS .app symlinks and signatures stay intact inside the zip
           ditto -c -k --keepParent "$folder" "${{ matrix.asset }}"

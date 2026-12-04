@@ -48,4 +48,9 @@ Your framed photos are saved in a new folder called "Framed - White" or
 "Framed - Black" next to the original photos. Your originals are never
 changed.
 
+After a photo arrives through "Open With", the app keeps running quietly in
+the background (no window or Dock icon) so the next photo from an export is
+never missed. To quit it, double-click the app and click "Quit", or log out.
+Quit the old version before installing a newer one.
+
 More help: https://github.com/alex-mcdermott/Instagram-Adaptive-Framing-Tool
