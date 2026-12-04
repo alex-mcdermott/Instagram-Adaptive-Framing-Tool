@@ -53,10 +53,7 @@ Go to the **[latest release](https://github.com/alex-mcdermott/Instagram-Adaptiv
 | Your computer | Download |
 |---|---|
 | **Windows 10 or 11** | [Instagram-Adaptive-Framing-Tool-Windows.zip](https://github.com/alex-mcdermott/Instagram-Adaptive-Framing-Tool/releases/latest/download/Instagram-Adaptive-Framing-Tool-Windows.zip) |
-| **Mac with Apple Silicon** (M1, M2, M3, M4…) | [Instagram-Adaptive-Framing-Tool-macOS-Apple-Silicon.zip](https://github.com/alex-mcdermott/Instagram-Adaptive-Framing-Tool/releases/latest/download/Instagram-Adaptive-Framing-Tool-macOS-Apple-Silicon.zip) |
-| **Mac with an Intel processor** | [Instagram-Adaptive-Framing-Tool-macOS-Intel.zip](https://github.com/alex-mcdermott/Instagram-Adaptive-Framing-Tool/releases/latest/download/Instagram-Adaptive-Framing-Tool-macOS-Intel.zip) |
-
-> **Which Mac do I have?** Click the Apple menu  > **About This Mac**. If it says **Chip: Apple M…**, download the Apple Silicon version. If it says **Processor: …Intel…**, download the Intel version.
+| **macOS (Apple Silicon — M1, M2, M3, M4…)** | [Instagram-Adaptive-Framing-Tool-macOS.zip](https://github.com/alex-mcdermott/Instagram-Adaptive-Framing-Tool/releases/latest/download/Instagram-Adaptive-Framing-Tool-macOS.zip) |
 
 You don't need to install anything else. Everything the app needs is included.
 
@@ -189,12 +186,6 @@ Follow the steps in [allow the apps to open](#2-the-first-time-allow-the-apps-to
 </details>
 
 <details>
-<summary><b>Mac: "bad CPU type in executable"</b></summary>
-
-You downloaded the version for the other kind of Mac. Check **Apple menu  > About This Mac** and download the matching version.
-</details>
-
-<details>
 <summary><b>Nothing happens when I drag photos into the window</b></summary>
 
 Drop the photos onto the **text area** of the window, then press **Enter**. On Windows, dragging into a window doesn't work if the app was started with **Run as administrator**, so open it normally. You can also drag photos directly onto the app's icon instead (Windows only).
@@ -294,7 +285,7 @@ git tag v1.0.1
 git push origin v1.0.1
 ```
 
-The workflow builds **Add White Frame** and **Add Black Frame** for Windows, macOS (Apple Silicon) and macOS (Intel), then attaches the zip files to a new release. You can also start it by hand from the **Actions** tab to test a build without publishing it.
+The workflow builds **Add White Frame** and **Add Black Frame** for Windows and macOS (Apple Silicon), then attaches the zip files to a new release. You can also start it by hand from the **Actions** tab to test a build without publishing it.
 
 To build locally:
 

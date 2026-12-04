@@ -1,6 +1,6 @@
 name: Build and release
 
-# Builds ready-to-run apps for Windows and macOS.
+# Builds ready-to-run apps for Windows and macOS (Apple Silicon).
 # Push a tag such as v1.0.0 to publish them on the Releases page,
 # or run this workflow manually from the Actions tab to just build them.
 
@@ -22,18 +22,15 @@ jobs:
           - name: Windows
             os: windows-latest
             asset: Instagram-Adaptive-Framing-Tool-Windows.zip
-          - name: macOS Apple Silicon
+          - name: macOS (Apple Silicon)
             os: macos-latest
-            asset: Instagram-Adaptive-Framing-Tool-macOS-Apple-Silicon.zip
-          - name: macOS Intel
-            os: macos-15-intel
-            asset: Instagram-Adaptive-Framing-Tool-macOS-Intel.zip
+            asset: Instagram-Adaptive-Framing-Tool-macOS.zip
     runs-on: ${{ matrix.os }}
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 
@@ -71,7 +68,7 @@ jobs:
           cp "packaging/How to use (Mac).txt" "$folder/"
           ditto -c -k --keepParent "$folder" "${{ matrix.asset }}"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.asset }}
           path: ${{ matrix.asset }}
@@ -81,25 +78,32 @@ jobs:
     needs: build
     if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: assets
           merge-multiple: true
 
-      - uses: softprops/action-gh-release@v2
-        with:
-          files: assets/*.zip
-          body: |
-            ## Download
+      - name: Create or update GitHub Release
+        run: |
+          tag="${GITHUB_REF_NAME}"
+          notes=$(cat <<'EOF'
+          ## Download
 
-            | Your computer | Download |
-            |---|---|
-            | Windows 10 / 11 | **Instagram-Adaptive-Framing-Tool-Windows.zip** |
-            | Mac with Apple Silicon (M1 or newer) | **Instagram-Adaptive-Framing-Tool-macOS-Apple-Silicon.zip** |
-            | Mac with an Intel processor | **Instagram-Adaptive-Framing-Tool-macOS-Intel.zip** |
+          | Your computer | Download |
+          |---|---|
+          | Windows 10 or 11 | **Instagram-Adaptive-Framing-Tool-Windows.zip** |
+          | macOS (Apple Silicon — M1, M2, M3, M4…) | **Instagram-Adaptive-Framing-Tool-macOS.zip** |
 
-            Not sure which Mac you have? Click the Apple menu > **About This Mac**. If it says *Chip: Apple M…*, choose Apple Silicon. If it says *Processor: Intel…*, choose Intel.
-
-            Unzip the download and follow the included **How to use** file, or see the [README](https://github.com/${{ github.repository }}#readme) for step-by-step instructions.
-          generate_release_notes: true
+          Unzip the download and follow the included **How to use** file, or see the [README](https://github.com/${GITHUB_REPOSITORY}#readme) for step-by-step instructions.
+          EOF
+          )
+          notes="${notes//\$\{GITHUB_REPOSITORY\}/$GITHUB_REPOSITORY}"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release upload "$tag" assets/*.zip --clobber
+            gh release edit "$tag" --notes "$notes"
+          else
+            gh release create "$tag" assets/*.zip --title "$tag" --notes "$notes"
+          fi
