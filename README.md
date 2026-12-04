@@ -72,6 +72,9 @@ Both **Add White Frame** and **Add Black Frame** are native standalone executabl
    - For **RAW** files: right-click the photo → **Edit With** → pick **Add White Frame** or **Add Black Frame** (so Capture One renders a JPEG/TIFF first).
    - For already-exported **JPEGs / TIFFs**: right-click → **Open With** → pick **Add White Frame** or **Add Black Frame**.
 
+
+> **Runs quietly in the background (Mac):** after the first photo arrives through **Open With**, **Add White Frame** / **Add Black Frame** stays running in the background with no window or Dock icon, so the next photo from an export can never be missed. To quit it, double-click the app and click **Quit**, or log out. If you install a newer version, quit the old one first (or restart).
+
 ---
 
 ## Using it on Windows

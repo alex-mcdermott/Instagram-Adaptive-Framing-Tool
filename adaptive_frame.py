@@ -40,23 +40,23 @@ if sys.stdout is None:
 if sys.stderr is None:
     sys.stderr = open(os.devnull, "w", encoding="utf-8")
 
-__version__ = "1.2.1"
+__version__ = "1.3.0"
 
 APP_NAME = "Instagram Adaptive Framing Tool"
 DEFAULT_BORDER_PERCENT = 8.0
 TARGET_RATIO = 3 / 4  # width / height of the thinnest frame allowed (3:4 portrait)
 MAX_WORKERS = 4
 
-# macOS "Open With" (AppleEvent) timing. Capture One export recipes fire one
-# event per exported file. macOS takes up to ~0.6 s to deliver each event and
-# drops it if this process exits in the meantime (it is not re-sent to a new
-# instance), so stay alive a while after the last photo and keep listening
-# while quitting. Exports with gaps shorter than ~3.5 s between files always
-# land in the running instance.
+# macOS "Open With" (AppleEvent) handling. Capture One export recipes fire one
+# event per exported file. macOS takes up to ~0.6 s to deliver an event and
+# drops it if the app exits in the meantime (it is not re-sent to a new
+# instance), so any app that quits between files can lose one. Once it has
+# handled an Open With event the app therefore keeps running as a background
+# helper (no window, no Dock icon) until it is quit from its window or the user
+# logs out, and every later event reaches a live process.
 GUI_SHOW_DELAY_MS = 600       # wait this long for an Open With event before showing the window
-HEADLESS_IDLE_MS = 3000       # quit this long after the last photo is framed
-QUIT_DRAIN_S = 1.0            # keep handling events this long while quitting
-LATE_OPEN_GRACE_S = 5.0       # an untouched window this new is closed if photos arrive
+REPORT_DELAY_MS = 1500        # notify this long after the last photo of a batch
+LATE_OPEN_GRACE_S = 5.0       # an untouched window this new is hidden if photos arrive
 
 # Optional timing log for the macOS Open With handling. Apps started by Finder
 # or Capture One inherit launchd's environment, so enable it with:
@@ -1004,7 +1004,8 @@ def run_gui_or_appleevent_mode(default_colour: str | None, border_percent: float
         "gui_shown": False,
         "gui_shown_at": 0.0,
         "user_interacted": False,
-        "headless_open": False,
+        "gui_built": False,
+        "helper": False,
         "active_jobs": 0,
         "events_received": 0,
         "total_framed": 0,
@@ -1013,21 +1014,21 @@ def run_gui_or_appleevent_mode(default_colour: str | None, border_percent: float
         "reported_framed": 0,
         "reported_errors": 0,
         "folders": set(),
-        "settle_after_id": None,
+        "report_after_id": None,
     }
     state_lock = threading.Lock()
 
     def mark_interacted(*_args) -> None:
         state["user_interacted"] = True
 
-    def schedule_headless_finish() -> None:
-        if state["settle_after_id"] is not None:
-            root.after_cancel(state["settle_after_id"])
-        state["settle_after_id"] = root.after(HEADLESS_IDLE_MS, finish_headless_if_idle)
+    def schedule_report() -> None:
+        if state["report_after_id"] is not None:
+            root.after_cancel(state["report_after_id"])
+        state["report_after_id"] = root.after(REPORT_DELAY_MS, report_when_idle)
 
     def report_headless_results() -> None:
-        # Report only what is new since the last report (late events can start
-        # a second round after the first summary was shown).
+        # Report only what is new since the last report: the background helper
+        # handles many batches over its lifetime.
         with state_lock:
             framed = state["total_framed"] - state["reported_framed"]
             errors = state["errors"][state["reported_errors"]:]
@@ -1047,15 +1048,14 @@ def run_gui_or_appleevent_mode(default_colour: str | None, border_percent: float
         elif framed:
             _notify_macos(app_label, f"Saved {framed} framed {noun} in '{folder_label}'.", wait=False)
 
-    def finish_headless_if_idle() -> None:
-        state["settle_after_id"] = None
+    def report_when_idle() -> None:
+        state["report_after_id"] = None
         with state_lock:
             if state["active_jobs"] > 0:
-                schedule_headless_finish()
+                schedule_report()
                 return
         report_headless_results()
-        _debug("idle: quitting main loop")
-        root.quit()
+        _debug("batch reported; staying in the background")
 
     def process_paths_async(raw_paths: list[str], interactive: bool) -> None:
         colour = chosen_colour.get()
@@ -1098,7 +1098,7 @@ def run_gui_or_appleevent_mode(default_colour: str | None, border_percent: float
                         status_var.set("No photos were framed.")
                         messagebox.showwarning(APP_NAME, "\n".join(batch_errors[:6]))
                 else:
-                    schedule_headless_finish()
+                    schedule_report()
 
             root.after(0, on_done)
 
@@ -1116,39 +1116,65 @@ def run_gui_or_appleevent_mode(default_colour: str | None, border_percent: float
         ):
             # The window was only shown because the Open With event arrived
             # late (e.g. a busy Mac during a Capture One export). Nobody is
-            # using it, so go back to quietly framing in the background and
-            # quit afterwards instead of leaving a window (and its dialogs)
-            # open, possibly hidden behind other apps.
+            # using it, so frame quietly in the background instead of leaving
+            # a window (and its dialogs) open, possibly behind other apps.
             root.withdraw()
             state["gui_shown"] = False
-        if not state["gui_shown"]:
-            state["headless_open"] = True
+        state["helper"] = True
         process_paths_async(list(doc_paths), interactive=state["gui_shown"])
+
+    def on_close_window() -> None:
+        if state["helper"]:
+            # Keep running in the background so Open With events from
+            # Capture One or Finder are never lost; Quit exits for real.
+            _debug("window closed; staying in the background")
+            root.withdraw()
+            state["gui_shown"] = False
+        else:
+            root.quit()
+
+    def quit_app() -> None:
+        _debug("quit")
+        root.quit()
+
+    def on_mac_reopen(*_args) -> None:
+        # Double-clicking the app while the background helper is running.
+        _debug("reopen")
+        state["user_interacted"] = True
+        build_and_show_gui(from_reopen=True)
 
     if sys.platform == "darwin":
         try:
             root.createcommand("::tk::mac::OpenDocument", on_mac_open_documents)
+            root.createcommand("::tk::mac::ReopenApplication", on_mac_reopen)
         except Exception:
             pass
 
-    def build_and_show_gui() -> None:
-        if state["headless_open"]:
+    def build_and_show_gui(from_reopen: bool = False) -> None:
+        if state["helper"] and not from_reopen:
             return
         state["gui_shown"] = True
         state["gui_shown_at"] = time.monotonic()
         _debug("showing window")
 
-        # Switch from background accessory to regular foreground window on macOS
-        if sys.platform == "darwin":
+        def bring_to_front() -> None:
+            # Tk's own way to bring a background (LSUIElement) app forward. Asking
+            # System Events instead needs an Automation permission prompt, and
+            # the window stayed hidden until it was answered.
+            root.deiconify()
+            root.lift()
             try:
-                subprocess.run(
-                    ["osascript", "-e",
-                     f'tell application "System Events" to set frontmost of '
-                     f'(first process whose unix id is {os.getpid()}) to true'],
-                    check=False, capture_output=True,
-                )
-            except Exception:
+                root.attributes("-topmost", True)
+                root.after(300, lambda: root.attributes("-topmost", False))
+                root.focus_force()
+            except tk.TclError:
                 pass
+
+        if state["gui_built"]:
+            bring_to_front()
+            return
+        state["gui_built"] = True
+        root.protocol("WM_DELETE_WINDOW", on_close_window)
 
         colour_title = (default_colour or "white").title()
         win_title = f"Add {colour_title} Frame" if default_colour else APP_NAME
@@ -1237,45 +1263,18 @@ def run_gui_or_appleevent_mode(default_colour: str | None, border_percent: float
         ttk.Separator(pad, orient="horizontal").grid(
             row=5, column=0, columnspan=2, sticky="ew", pady=(2, 8)
         )
-        ttk.Label(pad, textvariable=status_var).grid(row=6, column=0, columnspan=2, sticky="w")
+        pad.columnconfigure(0, weight=1)
+        ttk.Label(pad, textvariable=status_var).grid(row=6, column=0, sticky="w")
+        ttk.Button(pad, text="Quit", command=quit_app).grid(row=6, column=1, sticky="e")
 
         root.update_idletasks()
-        root.deiconify()
-        root.lift()
+        bring_to_front()
 
     _debug(f"start argv={sys.argv[1:]}")
     delay_ms = GUI_SHOW_DELAY_MS if sys.platform == "darwin" else 0
     root.after(delay_ms, build_and_show_gui)
-    while True:
-        root.mainloop()
-        if state["gui_shown"]:
-            break  # the user closed the window
-        # macOS may deliver another Open With event (e.g. the next file of a
-        # Capture One export) while we are on our way out. Keep pumping events
-        # for a moment and go back to work if one turns up, so it isn't lost.
-        seen = state["events_received"]
-        deadline = time.monotonic() + QUIT_DRAIN_S
-        try:
-            while time.monotonic() < deadline and state["events_received"] == seen:
-                root.update()
-                time.sleep(0.01)
-        except tk.TclError:
-            break
-        if state["events_received"] == seen and state["active_jobs"] == 0:
-            _debug("drain: nothing new, exiting")
-            break
-        _debug("drain: new event, back to work")
-        if state["settle_after_id"] is None:
-            schedule_headless_finish()
+    root.mainloop()
     exit_code = 1 if state["errors"] and not state["total_framed"] else 0
-    if state["headless_open"] and not state["gui_shown"]:
-        # Leave at once: macOS still routes Open With events to this process
-        # until it is gone, and anything sent during a slow interpreter
-        # shutdown would be lost. All photos are saved and the summary
-        # notification or alert runs in its own process.
-        sys.stdout.flush()
-        sys.stderr.flush()
-        os._exit(exit_code)
     try:
         root.destroy()
     except tk.TclError:
